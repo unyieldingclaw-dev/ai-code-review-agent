@@ -16,7 +16,7 @@ lineage: []
 
 # Active Context - Current State
 
-**Last Updated**: 2026-11-28
+**Last Updated**: 2026-11-30
 
 ## Current Focus
 
@@ -46,6 +46,10 @@ fail open from a non-root cwd) and S2 (`git commit -n` and `git -c core.hooksPat
 `--no-verify` confirmation), both pre-existing High; the Enforcement Severity Floor
 (`standards/CODE-REVIEW.md`) allows only a fix, upstream in PMB or locally. The rest of #109's
 backlog is in its PR body.
+
+**Merged 2026-11-30: #112.** The history archive moved to `docs/archive/` (rules in its README),
+still never auto-read. `mb doctor` still reports ERROR: the live files and `CLAUDE.md` total
+about 89 KB against PMB's 25 KB budget.
 
 **`npm run check` run directly 2026-09-17: green, 908 tests.** Calibration is nondeterministic —
 **treat a single pass as weak evidence**. Use `grep "orchestrator] dropped"` to tell a real filter
@@ -122,7 +126,8 @@ The standing capability inventory moved to `techContext.md` ("Shipped Capabiliti
 ## Environment Status
 
 **Infrastructure**: Ollama on port 11434 — required for integration tests and calibration, not for
-unit tests. **Git**: open PRs as of 2026-11-28: none — `#82`–`#109` all merged. The
+unit tests. **Git**: open PRs as of 2026-11-30: only #110, Dependabot's `actions/checkout`
+6.0.2 → 7.0.1 bump — a CI change, so the user's call; `#82`–`#112` are otherwise merged. The
 four merged 2026-09-26 PR branches are gone from the remote (`git ls-remote`, 2026-10-23). Two
 long-retained orphan branches remain (`chore/agent-calibration`, `claude/plan-overview-4dg42o`) —
 containment unproven, so both stay. **The `main` hash is deliberately not recorded here** — read it
