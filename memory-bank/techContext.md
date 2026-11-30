@@ -7,7 +7,7 @@ tags:
   - stack/backend
   - stack/frontend
   - env/tools
-last-reviewed: 2026-10-23
+last-reviewed: 2026-11-30
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -16,7 +16,7 @@ lineage: []
 
 # Technical Context & Stack
 
-**Last Updated**: 2026-08-31
+**Last Updated**: 2026-11-30
 
 ## Development Environment
 
@@ -71,22 +71,11 @@ established is in `systemPatterns.md`.
 measurement rather than in `activeContext.md` (moved 2026-09-01). The 616 s resemblance stays
 _suggestive, not established_ — the original has no source. Still untested: true CPU-only. Full
 measurement: [the context archive](../docs/archive/context-2026-06-to-2026-11-history.md).
-
-**A CPU-heavy counter-datum (2026-09-01) — recorded, not acted on.** Two `--profile security` runs
-through the real CLI (750 and 943 diff lines) had **both LLM agents hit the ceiling**, at 247.5 s
-and 264.9 s, while `secrets` finished in 5 s and `dependencies` in 0 s. `ollama ps` showed devstral
-at **70%/30% CPU/GPU**. This does **not** overturn the measurement above, which was taken on GPU: it
-lands in the CPU-heavy regime that measurement lists as untested, so it fills that gap rather than
-reopening a settled one. **Do not raise the ceiling on it** — n=2 in one environment, and the entry
-above exists to stop exactly that kind of re-derivation. What it does establish is that the
-deterministic agents are unaffected, so ACR keeps useful coverage on CPU even when the LLM agents
-never complete.
-
-**The same 70/30 split reproduced in `ai-review` CI three times in a row (2026-09-26).** **n=1
-environment transition, not a fix** — the correlation (CPU-heavy → near/over ceiling;
-idle-then-reload → comfortably under) matches the 2026-09-01 datum closely enough to be worth
-retrying a timed-out `ai-review` job once Ollama is confirmed idle (`ollama ps`) rather than
-immediately reaching for `timeout-minutes` or a config change.
+Two later CPU-heavy data points (2026-09-01, 2026-09-26) are in
+[the techContext archive](../docs/archive/techContext-2026-11-cpu-timeouts.md); they fill the
+untested CPU-heavy regime and **do not justify raising the ceiling either**. The MEASURED, CLOSED
+rule is itself disputed: its outlier was the 300 s `fetch failed` cap; see `activeContext.md`
+("`fetch failed` at ~307 s").
 
 ### Key Source Files
 
@@ -204,6 +193,9 @@ their routing. Their exit-code table and how they invoke us:
 | Typecheck / build / lint      | `npm run check`                                    |
 | Commits, branch, tree state   | `git`; current session state in `activeContext.md` |
 | Task and milestone completion | `progress.md`                                      |
+
+Finished milestones are in
+[the progress reference sections](../docs/archive/progress-reference-sections-2026-11-30.md).
 
 ## Plan & Spec Documents
 
