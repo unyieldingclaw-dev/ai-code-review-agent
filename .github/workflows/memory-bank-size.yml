@@ -30,7 +30,7 @@ jobs:
     name: Memory Bank Size
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6.0.2
+      - uses: actions/checkout@v7.0.1
 
       - name: Check memory-bank file sizes
         shell: bash

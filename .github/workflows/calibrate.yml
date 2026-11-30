@@ -36,7 +36,7 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
 
       # WHY this step: see the matching comment in review.yml -- a bare `bash` on this runner
       # resolves to a broken WSL stub ahead of Git for Windows' real bash on PATH. Prepending
