@@ -16,7 +16,7 @@ lineage: []
 
 # Active Context - Current State
 
-**Last Updated**: 2026-11-18
+**Last Updated**: 2026-11-28
 
 ## Current Focus
 
@@ -38,10 +38,14 @@ each: `progress.md`.
 Prompted by PMB's issue that ACR output has no approval verdict: confirmed (none exists); ACR will
 not add one (rule 6, `reviewer-composition.md`), PMB owns authorization.
 
-**As of 2026-10-23, Claude cannot commit or push from a git worktree** — the `review-reminders.*`
-gate is worktree-blind. Work happens in this checkout. Fixed on PMB `main` (`a0850a3`,
-untagged); needs an `mb upgrade`, on hold (detail in `docs/architecture/pmb-integration.md`,
-"PMB-owned defects").
+**Merged 2026-11-28: #109, PMB 1.1.1 → 1.3.0.** Commits and pushes now pass PMB's review gate: rules
+in `systemPatterns.md` ("Working With the Review Gates"), upgrade detail in
+`docs/architecture/pmb-integration.md`. The worktree fix is delivered, not yet exercised here; work
+still happens in this checkout. **Open, the user's call:** S1 (relative hook paths with `|| true`
+fail open from a non-root cwd) and S2 (`git commit -n` and `git -c core.hooksPath=…` skip the
+`--no-verify` confirmation), both pre-existing High; the Enforcement Severity Floor
+(`standards/CODE-REVIEW.md`) allows only a fix, upstream in PMB or locally. The rest of #109's
+backlog is in its PR body.
 
 **`npm run check` run directly 2026-09-17: green, 908 tests.** Calibration is nondeterministic —
 **treat a single pass as weak evidence**. Use `grep "orchestrator] dropped"` to tell a real filter
@@ -97,7 +101,7 @@ The standing capability inventory moved to `techContext.md` ("Shipped Capabiliti
 - **4 operator calls parked, unmade** (corroboration-downgrade contract, `systemPatterns.md` size,
   `ping()`'s substring guess, `--chunk` as default) — full detail in
   [`archive/activeContext-history.md`](archive/activeContext-history.md). The fifth, the PMB
-  upgrade, is scheduled: see the `mb upgrade` item below.
+  upgrade, is done (#109).
 - **`fetch failed` at ~307 s — fixed, merged as #98** (undici's 300 s `headersTimeout`; detail in
   `progress.md`). **Any calibration or timing result taken before the fix with a ceiling above
   300 s was silently capped there**; its failures at ~307 s were that cap, not the model. **Open
@@ -109,25 +113,14 @@ The standing capability inventory moved to `techContext.md` ("Shipped Capabiliti
   (2000) is reviewed truncated. Unscheduled.
 - **Flaky timing test:** `tests/unit/runner.test.ts:1570` expects a 300 ms backoff to measure at
   least 300 ms; #92's CI got 299 and passed on re-run. Give it a 1 ms tolerance. Unscheduled.
-- **Next: `mb upgrade`, from PMB's `main` — ON HOLD since 2026-10-24 at the user's request;
-  lifting it is the user's call.** Both PMB defects behind the hold (the `settings.json`
-  permissions wipe, and `mb.ps1` rejecting `--dry-run`) are fixed on PMB `main`, not yet run here:
-  `docs/architecture/pmb-integration.md`, "PMB-owned defects". PMB has no release tag past
-  `v1.0.4`, so the docs procedure's `git checkout v1.2.1` cannot run; PMB's `main` contains the
-  worktree fix `a0850a3`. `mb upgrade` copies PMB's working tree, so right before it, check that the
-  PMB checkout has no difference from `origin/main` under `templates/`, `scripts/`, `VERSION` or
-  `install.*`, and no untracked files there (PMB #179 checks part of this, without fetching).
-  Then run `mb upgrade --dry-run` and confirm the `settings.json` report and diff it prints keep
-  ACR's `gh pr merge` deny. What it overwrites: `docs/architecture/pmb-integration.md`. The size
-  check it adds is warn-only (`ENFORCE=false`).
-- **`docs/CONTRACTS-GUIDE.md` says `.claude/contracts/` should be gitignored; it demonstrably isn't**
-  (tracked in git — confirmed by this session's own conflicts on `active-task.json` across
-  branches). Flagged, never actioned; worth fixing if it causes a third conflict.
+- **`.claude/contracts/active-task.json` is still tracked** although `.gitignore` now ignores
+  `.claude/contracts/*.json` (#109), so edits to it show as modified and must be kept out of
+  commits by hand. Untracking it (`git rm --cached`) is the user's call.
 
 ## Environment Status
 
 **Infrastructure**: Ollama on port 11434 — required for integration tests and calibration, not for
-unit tests. **Git**: open PRs as of 2026-11-18: none — `#82`–`#102` all merged. The
+unit tests. **Git**: open PRs as of 2026-11-28: none — `#82`–`#109` all merged. The
 four merged 2026-09-26 PR branches are gone from the remote (`git ls-remote`, 2026-10-23). Two
 long-retained orphan branches remain (`chore/agent-calibration`, `claude/plan-overview-4dg42o`) —
 containment unproven, so both stay. **The `main` hash is deliberately not recorded here** — read it

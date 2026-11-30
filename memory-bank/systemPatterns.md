@@ -16,7 +16,7 @@ lineage: []
 
 # System Patterns & Architecture Decisions
 
-**Last Updated**: 2026-08-31
+**Last Updated**: 2026-11-28
 
 ## Architecture Patterns
 
@@ -101,30 +101,41 @@ caps, escalates cross-references → renderers (all six — see the formatter ru
 Conventional commits (`feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `style`). `main` is the
 default branch and the target for every PR; all work lands via PR, squash-merged.
 
-### Working With the Review Gates (learned 2026-08-19)
+### Working With the Review Gates (learned 2026-08-19, rewritten for PMB 1.3.0 2026-11-28)
 
-The markers are consumed by a **substring match on the tool command text** in
-`review-reminders.ps1`, which cannot distinguish a gated command from the same words quoted as
-data. Mechanism and the matcher's exact pattern:
+Since PMB 1.3.0 (#109) the `PreToolUse` hook classifies the command text with a parser
+(`_review-gate-classify.*`) and only **peeks** at the marker; the native Git hooks
+(`pre-commit-check.*`, `pre-push-check.*`) consume it, after every blocking check passes. The parser
+still reads some mentions of a gated verb as the command itself, including bare words and any
+heredoc line that starts with one, even in a heredoc inside `"$(…)"`. A phrase wholly inside one
+pair of quotes usually is not; the list is not exhaustive, so do not rely on the edge cases. The
+pre-1.3.0 substring matcher:
 [`archive/systemPatterns-history.md`](archive/systemPatterns-history.md).
 
-- **Keep the literal gated verbs out of command text.** A PR body, a `grep` pattern, or a script
-  inlined into a shell command that contains them trips the gate and burns the marker. Write the
-  text to a file and run the file. Commit messages go in a file passed with `-F`, never inline.
+- **Keep the literal gated verbs out of command text.** A mention the parser reads as the command
+  is denied or checked for a marker. Write the text to a file and run the file. Commit messages
+  go in a file passed with `-F`, never inline.
 - **A stale PR branch is updated with `gh pr update-branch`, never a rebase.** Force-push is
   hard-blocked here, so rebasing an already-pushed branch is a dead end. Merging `main` in
   locally also works.
 - **Write the marker in a separate tool call from the gated command.**
-- Tag pushes trip the push gate too. The marker is then the hash of an empty diff
-  (`e3b0c442...`), which is legitimate — there is genuinely nothing to review.
-- **The two markers are not interchangeable and gate different commands.** `/code-review` writes
-  `.claude/.code-review-ok` (gates the commit, hashes `git diff HEAD`); `/change-review` writes
-  `.claude/.change-review-ok` (gates the push, hashes `git diff origin/main...HEAD`). Both are
-  needed to reach a merged PR, and the push marker must be recomputed **after** committing.
-- **A failed gated command burns its marker and forces a pointless re-review** — PostToolUse does
-  not fire when a tool call exits non-zero, so the reissue never happens.
-- **Do not patch these scripts here.** `review-reminders*`, `pre-push-check*`, `dangerous-commands*`,
-  `check-contract*` and `update-reviewed*` are `TEMPLATE_OWNED` and overwritten by `mb upgrade`.
+- A tag-only push of a commit already in `origin/main` needs no marker when the classifier
+  matches its `TAG_PUSH` shape (rationale in the header comment of `review-reminders.sh`).
+- **The two markers are not interchangeable.** `.claude/.code-review-ok` (from `/code-review`,
+  gates the commit) holds `v2 commit <parent> <patch-sha256>`; `.claude/.change-review-ok` (from
+  `/change-review`, gates the push) holds `v2 push <base> <diff-sha256> <content-digest>`. Each is
+  written only after the user's chat message names the review's exact manifest, fingerprint and
+  result hashes; each review leaves records in `docs/review-log/`. The push review runs **after**
+  the last content commit, and its records go in an evidence-only commit (records alone).
+- **A GitHub "Update branch" sync merge is accepted** only when
+  `_review-evidence-check.py sync-merge` proves it adds nothing beyond a clean merge of the base;
+  it needs git >= 2.40. Before the push, `review-evidence-check.sh contain origin/main HEAD` must
+  report every content commit and the final fingerprint covered.
+- **A marker survives a gated command that a blocking check refused**, since consumption happens
+  last; one consumed by a command that then fails (a network error on push) is gone.
+- **Do not patch these scripts here.** `review-reminders*`, `pre-commit-check*`, `pre-push-check*`,
+  `_review-gate-*`, `*review-evidence-check*`, `dangerous-commands*`, `check-contract*` and
+  `update-reviewed*` are `TEMPLATE_OWNED` (PMB `scripts/mb.sh`) and overwritten by `mb upgrade`.
   Report upstream. **The converse also holds:** `ADVISORY_CREATE` files are copied **only when
   absent**, so an upgrade can land a rule change without its rationale — mechanics in
   `techContext.md`.
