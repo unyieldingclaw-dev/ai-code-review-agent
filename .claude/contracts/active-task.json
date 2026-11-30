@@ -1,39 +1,38 @@
 {
-  "task": "Archive completed history out of memory-bank/progress.md and memory-bank/activeContext.md, verbatim, to restore headroom under their size caps.",
+  "task": "Move the memory-bank history archive from memory-bank/archive/ to docs/archive/ under dated, frozen names, update every pointer, and fold in the __pycache__ ignore and the OP-1 dead-pointer fix.",
   "status": "complete",
-  "created_at": "2026-11-18T21:31:11Z",
-  "expires_at": "2026-11-19T05:31:11Z",
+  "created_at": "2026-11-30T15:56:49Z",
+  "expires_at": "2026-11-30T23:56:49Z",
   "amendments": [
-    "Temporarily replaces the uncommitted on-hold mb upgrade contract; a byte-for-byte backup is kept outside the repo and restored here, uncommitted, when this task completes.",
-    "2026-11-18: scope revised after an adversarial review before approval: keep progress.md:85's pointer and calibrate.ts's untested-call-site warning live, and state the git status step inline in activeContext.md's Environment Status.",
-    "2026-11-18: complete. Committed on chore/memory-bank-archive-pass after /code-review (Approve) and fixes for its findings; committed as complete so main carries no active scope. The on-hold mb upgrade contract is restored here uncommitted right after the commit."
+    "Replaces the PMB 1.3.0 docs contract, which is complete: merged as PR #111 (squash 713c86d).",
+    "Amended after an adversarial review: motivation is measurement correction, not token saving; broader verify grep; systemPatterns.md line count may not grow; dated names use the PMB context- prefix for activeContext.",
+    "2026-11-30: complete after /code-review (Approve) and fixes for its findings; committed as complete so main carries no active scope."
   ],
   "scope": [
-    {
-      "file": "memory-bank/progress.md",
-      "op": "edit"
-    },
-    {
-      "file": "memory-bank/archive/progress-history.md",
-      "op": "edit"
-    },
-    {
-      "file": "memory-bank/activeContext.md",
-      "op": "edit"
-    },
-    {
-      "file": "memory-bank/archive/activeContext-history.md",
-      "op": "edit"
-    },
-    {
-      "file": ".claude/contracts/active-task.json",
-      "op": "edit"
-    }
+    { "file": "memory-bank/archive/activeContext-history.md", "op": "move" },
+    { "file": "memory-bank/archive/progress-history.md", "op": "move" },
+    { "file": "memory-bank/archive/systemPatterns-history.md", "op": "move" },
+    { "file": "memory-bank/archive/techContext-history.md", "op": "move" },
+    { "file": "docs/archive/context-2026-06-to-2026-11-history.md", "op": "create" },
+    { "file": "docs/archive/progress-2026-06-to-2026-11-history.md", "op": "create" },
+    { "file": "docs/archive/systemPatterns-2026-07-to-2026-10-history.md", "op": "create" },
+    { "file": "docs/archive/techContext-2026-06-to-2026-10-history.md", "op": "create" },
+    { "file": "docs/archive/README.md", "op": "create" },
+    { "file": "CLAUDE.md", "op": "edit" },
+    { "file": "memory-bank/README.md", "op": "edit" },
+    { "file": "memory-bank/activeContext.md", "op": "edit" },
+    { "file": "memory-bank/progress.md", "op": "edit" },
+    { "file": "memory-bank/systemPatterns.md", "op": "edit" },
+    { "file": "memory-bank/techContext.md", "op": "edit" },
+    { "file": "docs/architecture/pmb-integration.md", "op": "edit" },
+    { "file": ".github/workflows/ci.yml", "op": "edit" },
+    { "file": ".gitignore", "op": "edit" },
+    { "file": ".claude/contracts/active-task.json", "op": "edit" }
   ],
   "success_criteria": [
-    "Every moved line appears unchanged in the archive (checked with diff).",
-    "No new line wider than 100 characters.",
-    "Both files under their CI size caps.",
-    "/code-review before commit."
+    "memory-bank/ holds only the six live files; mb doctor startup context drops to about 89 KB (still ERROR, out of scope).",
+    "git grep -nE 'archive/|(activeContext|progress|systemPatterns|techContext)-history' finds no stale pointer outside docs/archive, docs/review-log and historical specs.",
+    "systemPatterns.md does not grow (297/300) and every live file stays under its cap; no added line is wider than 100 characters except the one historical archive link; ci.yml size caps and pointer-integrity pass; the moved link at the context archive resolves; prettier passes.",
+    "/code-review and the user's hash authorization before the commit; /change-review and the user's hash authorization before the push; PR opened, the user merges."
   ]
 }

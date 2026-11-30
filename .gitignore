@@ -48,3 +48,6 @@ handoff.md
 
 # Memory Bank
 .claude/contracts/*.json
+
+# Python bytecode from helper scripts
+__pycache__/

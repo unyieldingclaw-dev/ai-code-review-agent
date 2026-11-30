@@ -18,7 +18,8 @@ lineage: []
 
 **Last Updated**: 2026-11-28
 
-> Older completed work lives in [`archive/progress-history.md`](archive/progress-history.md).
+> Older completed work lives in
+> [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md).
 
 ## ✅ PMB 1.1.1 → 1.3.0 (2026-11-28): merged as #109 (`4ae5b61`)
 
@@ -30,7 +31,7 @@ Delivers the commit/push review gate (rules: `systemPatterns.md`), the worktree 
 undelivered scripts, so every commit in this checkout failed 2026-11-19 → PMB #190. **Open:** S1/S2
 (user's call; see `activeContext.md`), plus the backlog in #109's PR body: gate-script tests,
 `HOOKS-GUIDE.md`/`CONTRACTS-GUIDE.md`/`CLAUDE.md` still describe the raw-hash marker,
-`memory-bank-size.yml` counts `archive/`, reports to PMB.
+`memory-bank-size.yml` counted `memory-bank/archive/` (moved to `docs/archive/`), reports to PMB.
 
 ## ✅ `--fail-fast` stops on published severity (2026-11-18): merged as #102 (`81dce80`)
 
@@ -40,7 +41,8 @@ solo High later downgraded can no longer halt the swarm and exit 0. No new exit 
 ## ✅ `techContext.md` first archive pass (2026-10-23): 155 lines moved out of 399
 
 The three PMB reference blocks moved verbatim to `docs/architecture/pmb-integration.md` (pointer left,
-naming when to read it); 12 narrative/measurement sentences to `archive/techContext-history.md`.
+naming when to read it); 12 narrative/measurement sentences to
+[the techContext archive](../docs/archive/techContext-2026-06-to-2026-10-history.md).
 Done before `mb upgrade`, whose warn-only size check flags `techContext.md` past 300 lines.
 
 ## ✅ `fetch failed` fixed — merged as #98 (`2aa8c0b`, 2026-10-24): undici's 300 s cap removed
@@ -95,9 +97,10 @@ its path did `passed++`. Now the summary reports `N oracle run(s) unscored (manu
 required)` only when N > 0, and the exit code is unchanged (a completed oracle run never affects
 it; one that errors still counts as failed). **A full-suite `passed` total is one lower than before
 for identical model behavior** — the "23 passed" figures in the "Timeout plumbing bug" entry
-([`archive/progress-history.md`](archive/progress-history.md)) predate this. A `CalibrationTally`
-class from the first draft was dropped: it duplicated `oracleRuns.length`. Note `tsconfig.json`
-covers only `src/**`, so CI's typecheck never sees `calibration/`; typecheck it standalone.
+([the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md)) predate this.
+A `CalibrationTally` class from the first draft was dropped: it duplicated `oracleRuns.length`.
+Note `tsconfig.json` covers only `src/**`, so CI's typecheck never sees `calibration/`; typecheck
+it standalone.
 
 ## 🔎 Historical checkpoint (PR #90): the synthetic ranking does not transfer at N=2 (2026-09-21)
 
@@ -131,7 +134,8 @@ N=2 into an actual historical corpus is a separate, not-yet-made decision.
 
 ## 🔧 Timeout plumbing bug (2026-09-19): fixed, merged as #88 — archived
 
-Full entry moved to [`archive/progress-history.md`](archive/progress-history.md) on 2026-11-18.
+Full entry moved on 2026-11-18 to
+[the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md).
 Two points from it still stand. **Every calibration batch before the fix ran under a ~300 s
 ceiling**, whatever `CALIBRATION_TIMEOUT_MS` or `agentTimeoutMs` said, restraint and recall alike,
 so the "Recall measurement" timeouts below were taken under it. **`calibrate.ts`'s own call site
@@ -209,9 +213,9 @@ be re-checked): `calibration/adversarial-dirty-classifications.<model-slug>.json
 > fully written up in `docs/superpowers/plans/2026-09-18-acr-model-comparison-devstral-ornith-qwen.md`.
 
 > `#84`'s merge with `#83`, two fast-follow fixes, and its full change-review (2026-09-13–17) are
-> archived in [`archive/progress-history.md`](archive/progress-history.md) — superseded by the
-> "`#84`/`#86`/`#87` merged; `#85` not merged" entry, archived there too, which covers the same work plus what
-> came after.
+> archived in [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md) —
+> superseded by the "`#84`/`#86`/`#87` merged; `#85` not merged" entry, archived there too, which
+> covers the same work plus what came after.
 
 ## ✅ Two shipped invariants worth not re-deriving
 
@@ -227,7 +231,7 @@ holding it in the volatile file was costing the headroom that file most needs.
   six-surface rule in `systemPatterns.md` makes it visible for the first time.
 - **Four hallucination classes have deterministic backstops rather than prompt wording**, because
   prompt-only fixes were measured across three agents and failed every time. Detail in
-  [`archive/progress-history.md`](archive/progress-history.md).
+  [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md).
 
 ## 🔎 `chunkRunner`'s `mergeResults` still drops `truncation` entirely — OPEN (2026-09-01)
 
@@ -242,12 +246,12 @@ independent trigger for the same field-drop is recorded below via the `break` at
 `/change-review` Job 7 branches on, an operator decision, not a ride-along on a formatter change.
 `context` also remains last-chunk-wins, by the same deliberate simplification. Full detail on the
 now-fixed `policy`/`filteredFiles` merge and the `filteredFiles` invisibility investigation that
-preceded it: [`archive/progress-history.md`](archive/progress-history.md).
+preceded it: [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md).
 
 > The `earlyExit` invisibility investigation (2026-08-31) that preceded its fix (PR #83) is archived
-> in [`archive/progress-history.md`](archive/progress-history.md), along with completed work through
-> 2026-08-28 (PMB corrections, #77/#78, the four "known, not fixed" follow-ups, and the 2026-08-28
-> session close).
+> in [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md), along with
+> completed work through 2026-08-28 (PMB corrections, #77/#78, the four "known, not fixed"
+> follow-ups, and the 2026-08-28 session close).
 
 ## 📊 Metrics
 

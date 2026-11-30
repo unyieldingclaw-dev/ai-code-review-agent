@@ -93,7 +93,7 @@ cross-file misattribution as a chunking artifact. Reasons earlier in this file.
 
 **Corroboration downgrade — an approved measurement contract, not started, blocked on Ollama.**
 Re-established at
-[`2026-08-31-corroboration-downgrade-measurement.md`](../../docs/superpowers/plans/2026-08-31-corroboration-downgrade-measurement.md)
+[`2026-08-31-corroboration-downgrade-measurement.md`](../superpowers/plans/2026-08-31-corroboration-downgrade-measurement.md)
 after being displaced from the contract file. That document also parks a **second, unverified**
 thread (grammar-constrained decoding costing reasoning accuracy) needing its own contract — read
 the primary sources before acting on it.

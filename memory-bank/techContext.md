@@ -70,7 +70,7 @@ established is in `systemPatterns.md`.
 **Timeouts are not the binding constraint — model fit is**, which is why this sits beside the model
 measurement rather than in `activeContext.md` (moved 2026-09-01). The 616 s resemblance stays
 _suggestive, not established_ — the original has no source. Still untested: true CPU-only. Full
-measurement: [`archive/activeContext-history.md`](archive/activeContext-history.md).
+measurement: [the context archive](../docs/archive/context-2026-06-to-2026-11-history.md).
 
 **A CPU-heavy counter-datum (2026-09-01) — recorded, not acted on.** Two `--profile security` runs
 through the real CLI (750 and 943 diff lines) had **both LLM agents hit the ceiling**, at 247.5 s
@@ -170,7 +170,7 @@ fixed here, and PMB `/change-review` Job 7's exit-code contract with ACR. **Read
 `mb upgrade`, editing a PMB-owned file (hook scripts, `.claude/settings.json`, `.cursor/rules/`,
 `standards/`), changing what any ACR exit code means, or changing the handoff threshold anywhere
 (including `memory-bank/README.md`).** Narrative and measurements moved out of this file are in
-[`archive/techContext-history.md`](archive/techContext-history.md).
+[the techContext archive](../docs/archive/techContext-2026-06-to-2026-10-history.md).
 
 ### Sharing this machine with the PMB peer session
 
