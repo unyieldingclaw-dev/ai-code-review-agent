@@ -57,7 +57,7 @@ running the suite. PMB-owned defects live in `docs/architecture/pmb-integration.
 (7/5/7 across trials, unchunked), including across files. Exit 1 outranks exit 3, so a truncated
 run with a blocker reports 1 (`src/cli/index.ts:422-438`, deliberate). Four other diagnoses from
 those briefs were verified wrong — do not chase them; reasons in
-[`archive/activeContext-history.md`](archive/activeContext-history.md).
+[the context archive](../docs/archive/context-2026-06-to-2026-11-history.md).
 
 **Open risks, detailed in `progress.md`:**
 
@@ -71,7 +71,8 @@ those briefs were verified wrong — do not chase them; reasons in
   once (43 min, no step 1; environment-side, `run.cmd` is interactive). It is not a required check,
   and `review.yml` `paths-ignore`s `**/*.md`.
 
-> Prior session history: [`archive/activeContext-history.md`](archive/activeContext-history.md).
+> Prior session history:
+> [the context archive](../docs/archive/context-2026-06-to-2026-11-history.md).
 
 ## What's Working
 
@@ -100,7 +101,7 @@ The standing capability inventory moved to `techContext.md` ("Shipped Capabiliti
   making exit 3 reachable changes what PMB's Job 7 branches on, so it is an operator decision.
 - **4 operator calls parked, unmade** (corroboration-downgrade contract, `systemPatterns.md` size,
   `ping()`'s substring guess, `--chunk` as default) — full detail in
-  [`archive/activeContext-history.md`](archive/activeContext-history.md). The fifth, the PMB
+  [the context archive](../docs/archive/context-2026-06-to-2026-11-history.md). The fifth, the PMB
   upgrade, is done (#109).
 - **`fetch failed` at ~307 s — fixed, merged as #98** (undici's 300 s `headersTimeout`; detail in
   `progress.md`). **Any calibration or timing result taken before the fix with a ceiling above
@@ -108,7 +109,8 @@ The standing capability inventory moved to `techContext.md` ("Shipped Capabiliti
   operator call:** that includes the 2026-08-27 measurement behind `techContext.md`'s "per-agent
   timeout ceiling — MEASURED, CLOSED … do not re-derive it". Its one outlier (`adversarial`, 611.7 s
   against a 354.7 s ceiling, first attempt `fetch failed`) was this cap, so its "no invocation came
-  near its ceiling" no longer holds (`archive/activeContext-history.md`). Re-measuring is undecided.
+  near its ceiling" no longer holds; re-measuring is undecided
+  ([the context archive](../docs/archive/context-2026-06-to-2026-11-history.md)).
 - **`review.yml` (disabled) runs without `--chunk`**: if re-enabled, a PR diff over `maxDiffLines`
   (2000) is reviewed truncated. Unscheduled.
 - **Flaky timing test:** `tests/unit/runner.test.ts:1570` expects a 300 ms backoff to measure at
@@ -130,5 +132,6 @@ that tag hash **is** recorded, because a release tag is immutable and a branch t
 are in `techContext.md`; `npm run check` covers typecheck/build/format/lint/test in one pass. **This
 working directory is shared with concurrent peer Claude sessions**: do not assume you are the only
 session touching this checkout. Check `git status` for unfamiliar untracked files, and investigate
-before assuming one is stray. The 2026-09-26 case (NS-58) is in `archive/progress-history.md`,
+before assuming one is stray. The 2026-09-26 case (NS-58) is in
+[the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md),
 "Three PRs merged back to back".

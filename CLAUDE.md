@@ -13,10 +13,10 @@ files to restore full project context:
 4. `memory-bank/activeContext.md` - Current focus and next steps
 5. `memory-bank/progress.md` - What's complete and planned
 
-**Do NOT auto-read `memory-bank/archive/`.** It holds completed history moved out of the two files
+**Do NOT auto-read `docs/archive/`.** It holds completed history moved out of the memory-bank files
 above to keep them within the size limits `memory-bank/README.md` sets (activeContext 150 lines,
-progress 400). Auto-reading it would restore the exact cost the archive removes -- the payload was
-190,798 bytes before this split and is 48,622 after. Read a file from `archive/` only when you are
+progress 400). Auto-reading it would restore the exact cost the archive removes -- 287,932 bytes
+when it left `memory-bank/` on 2026-11-30. Read a file from `docs/archive/` only when you are
 specifically looking for historical detail the current files point you to.
 
 **Rules:** Never ask for info already in Memory Bank. Never violate projectbrief.md. Always follow systemPatterns.md. After completing any significant task or multi-file change, update the relevant memory-bank files before continuing to new work. Do not rely on compaction summaries as the primary persistence mechanism for important operational context. Never write secrets, credentials, PII, or full code dumps to memory-bank/ files.

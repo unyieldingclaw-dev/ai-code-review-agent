@@ -51,7 +51,7 @@ assumed.
 Load-bearing premise: no Anthropic/Claude integration, so every run is local inference and there is
 no token-cost pressure to trade reliability for a hardware-dependent speedup. `--parallel` stays
 available for setups verified to benefit. Measurements:
-[`archive/systemPatterns-history.md`](archive/systemPatterns-history.md).
+[the systemPatterns archive](../docs/archive/systemPatterns-2026-07-to-2026-10-history.md).
 
 ### Option B — Coexistence with PMB `/code-review`
 
@@ -66,7 +66,7 @@ LLMs produce messy output, so `BaseAgent.parseFindings` degrades through four st
 parse, wrapped-object parse, balanced-bracket extraction, then truncation recovery that salvages
 whatever complete `{...}` objects exist even if no enclosing array ever closed. Stage mechanics and
 the two shared `src/core/parsing.ts` helpers:
-[`archive/systemPatterns-history.md`](archive/systemPatterns-history.md).
+[the systemPatterns archive](../docs/archive/systemPatterns-2026-07-to-2026-10-history.md).
 
 The rules that govern the behaviour are what matter here, and they are not optional.
 
@@ -110,7 +110,7 @@ still reads some mentions of a gated verb as the command itself, including bare 
 heredoc line that starts with one, even in a heredoc inside `"$(…)"`. A phrase wholly inside one
 pair of quotes usually is not; the list is not exhaustive, so do not rely on the edge cases. The
 pre-1.3.0 substring matcher:
-[`archive/systemPatterns-history.md`](archive/systemPatterns-history.md).
+[the systemPatterns archive](../docs/archive/systemPatterns-2026-07-to-2026-10-history.md).
 
 - **Keep the literal gated verbs out of command text.** A mention the parser reads as the command
   is denied or checked for a marker. Write the text to a file and run the file. Commit messages
@@ -174,12 +174,12 @@ pre-1.3.0 substring matcher:
   `vscode-extension`, a separate package holding its own copy of the envelope. Check MCP first
   (its reader is an LLM with no terminal to cross-check) and remember the workflow renderer is the
   highest-visibility of the six. Which fields missed which surfaces:
-  [`archive/systemPatterns-history.md`](archive/systemPatterns-history.md).
+  [the systemPatterns archive](../docs/archive/systemPatterns-2026-07-to-2026-10-history.md).
 - **Release tagging: tag only after the release PR merges, verify the version first, and re-check
   a cleanup command against current state before re-running it** (2026-08-27, three incidents).
   Carries a separate rule worth stating on its own: **a remediation correct five minutes ago is not
   self-evidently correct now.** Narrative:
-  [`archive/systemPatterns-history.md`](archive/systemPatterns-history.md).
+  [the systemPatterns archive](../docs/archive/systemPatterns-2026-07-to-2026-10-history.md).
   Tag with the guard, which covers the version but not the delete:
 
   ```powershell
@@ -214,10 +214,10 @@ rule below, which this heading violated first.)
 
 **Assert from the thing, not from a proxy for it** (2026-08-30). Every instance so far has been
 wrong, and **none was caught by re-reading one's own work** — each came from a measurement or the
-peer. Instances: [`archive/systemPatterns-history.md`](archive/systemPatterns-history.md).
+peer. [Instances](../docs/archive/systemPatterns-2026-07-to-2026-10-history.md).
 
 **A probe proves the idea, not the wiring.** Case:
-[`archive/systemPatterns-history.md`](archive/systemPatterns-history.md).
+[the systemPatterns archive](../docs/archive/systemPatterns-2026-07-to-2026-10-history.md).
 
 - **Replay real captured output through the real entry point.** `gh run download <run-id>` retrieves
   the `ai-review-findings` artifact — the highest-value test input this project has, because it is
@@ -237,12 +237,12 @@ peer. Instances: [`archive/systemPatterns-history.md`](archive/systemPatterns-hi
   named by PMB — the sharper sibling of the above). The guard keeps passing while the family
   grows, so nothing signals the drift. The fix is always the same: point at the source of truth
   rather than restate it. Instances:
-  [`archive/systemPatterns-history.md`](archive/systemPatterns-history.md).
+  [the systemPatterns archive](../docs/archive/systemPatterns-2026-07-to-2026-10-history.md).
 - **A memory-bank file must never record the `main` hash** (2026-08-28) — self-invalidating rather
   than merely decaying, because a memory-bank PR _moves the commit it names_. Read it from
   `git log`. **Immutable identifiers are the exception** — a release tag like `v1.15.0` at `6e2ed34`
   is safe precisely because nothing can move it. Two PRs both shipped stale trying to keep it
-  current: [`archive/systemPatterns-history.md`](archive/systemPatterns-history.md).
+  current: [instances](../docs/archive/systemPatterns-2026-07-to-2026-10-history.md).
 - **When a review round's findings are mostly defects introduced by the previous round's fixes, the
   change has had enough passes** (named by PMB). Getting a thing wrong from **opposite directions**
   while fixing it is the signal to ship, not to run a fourth round.
@@ -251,16 +251,16 @@ peer. Instances: [`archive/systemPatterns-history.md`](archive/systemPatterns-hi
   the harness ran (parse `Tests N failed`) before reading it.
 - **One calibration pass is not a ranking** (2026-08-30). A model switch recommended on one pass
   each was reversed by three. Numbers in `techContext.md`; measurements behind all four in
-  [`archive/systemPatterns-history.md`](archive/systemPatterns-history.md).
+  [the systemPatterns archive](../docs/archive/systemPatterns-2026-07-to-2026-10-history.md).
 
 **Prompt wording does not move a measured defect rate here — four independent confirmations**, the
 fourth measured 7/7 unchanged after an instruction predicted to help. Reach for a deterministic
 filter; treat prompt wording as unproven until measured. Detail:
-[`archive/systemPatterns-history.md`](archive/systemPatterns-history.md).
+[the systemPatterns archive](../docs/archive/systemPatterns-2026-07-to-2026-10-history.md).
 
 **A regression test that passes against the unfixed code proves nothing** — this repo shipped an
 assertion that could not fail. Illustration:
-[`archive/systemPatterns-history.md`](archive/systemPatterns-history.md).
+[the systemPatterns archive](../docs/archive/systemPatterns-2026-07-to-2026-10-history.md).
 
 - **Revert the fix, confirm the test fails _and that the message is the one you expect_, restore.**
   The message matters as much as the failure; it proves the test exercises the mechanism rather
@@ -287,7 +287,7 @@ This is the **Falsify Before You Trust It** rule above, applied to tests.
 ## Never Do This
 
 - ❌ Default agent execution to parallel without verifying it actually helps on real hardware at real
-  scale (measurements in [`archive/systemPatterns-history.md`](archive/systemPatterns-history.md) —
+  scale ([measurements](../docs/archive/systemPatterns-2026-07-to-2026-10-history.md) —
   a 2026-07-25 attempt looked good on a small, unrepresentative test and made things worse at the
   real default scale)
 - ❌ Hard-fail on JSON parse errors (degrade gracefully)

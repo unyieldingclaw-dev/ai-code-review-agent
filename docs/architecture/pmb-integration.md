@@ -65,7 +65,7 @@ fixes ran in #109's upgrade.** Checked 2026-11-18 in PMB's history, and against 
 Also on PMB `main`: `823dafe` (#179, 2026-11-18) makes `mb upgrade` refuse to run unless the files
 it copies are committed and PMB's `main` equals its local `origin/main` ref. It does not fetch, so a
 stale ref passes, and `MB_UPGRADE_UNCHECKED=1` skips it. The user lifted the hold 2026-11-19
-(recorded in the upgrade's task contract); the upgrade merged as #109.
+(given in session; the record of it was never committed); the upgrade merged as #109.
 
 **Two PMB peer-session claims independently verified 2026-09-19–26, not just accepted:** NS-11
 (NPM_TOKEN renewal) is genuinely obsolete — ACR uses OIDC/Trusted Publishing (`release.yml`), not a
@@ -145,15 +145,16 @@ with different contents, and an unqualified path is how a cross-repo citation go
 PMB also identified a fifth case with no distribution path at all (`PMB:templates/AGENTS.md`,
 reachable only via a standalone script the documented onboarding never invokes).
 
-**The case that will actually fire for us is create-when-absent.**
-`PMB:.github/workflows/memory-bank-size.yml` is `ADVISORY_CREATE` and we do **not** have it, so the
-next upgrade creates a **second CI size gate** whose caps disagree with `ours:.github/workflows/ci.yml`:
-projectbrief 120 vs our 150, techContext 300 vs 400, progress 600 vs 400, plus byte caps we have none
-of, and remediation text pointing at `docs/archive/` where we use `memory-bank/archive/`. **The guard
-that was supposed to prevent this is filename-based** — PMB's comment says a project with its own CI
-"keeps it and just sees a diff notice", which holds only if that CI lives at the same path. Ours is
-`ci.yml`, so to `mb upgrade` we simply do not have the file. Reconcile the two gates when it lands,
-or the "enforced by CI" rule in `README.md` stops naming a single gate.
+**The case that fired for us was create-when-absent.**
+`PMB:.github/workflows/memory-bank-size.yml` is `ADVISORY_CREATE` and we did not have it, so #109
+created a **second CI size gate**. It is advisory (`ENFORCE="false"`), and its caps disagree with
+`ours:.github/workflows/ci.yml`: projectbrief 120 vs our 150, techContext 300 vs 400, progress 600
+vs 400, plus byte caps we have none of. Its remediation text points at `docs/archive/`, which has
+been ours too since the archive moved. **The guard that was supposed to prevent this is
+filename-based** — PMB's comment says a project with its own CI "keeps it and just sees a diff
+notice", which holds only if that CI lives at the same path. Ours is `ci.yml`, so to `mb upgrade` we
+simply did not have the file. The two gates are not reconciled yet: until they are, the "enforced by
+CI" rule in `README.md` names only `ci.yml`'s.
 
 **And the never-copy case splits one decision across two files.** PMB's `2052c3c` changed both
 `PMB:templates/cursor/rules/memory-bank.mdc` and `PMB:templates/standards/MEMORY-BANK.md`, which

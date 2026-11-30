@@ -52,7 +52,7 @@ jobs:
       # 190,798 bytes -- reloaded on every session start and every compaction. A single session added
       # ~19.8KB. Advice does not bound an append-only file; a failing build does.
       #
-      # archive/ is deliberately excluded: it exists to hold the overflow and is not auto-read.
+      # Overflow goes to docs/archive/ (outside memory-bank/ and this check); it is not auto-read.
       - name: Memory bank size limits
         id: mbsize
         continue-on-error: true
@@ -63,7 +63,7 @@ jobs:
             [ -f "$f" ] || return 0
             n=$(wc -l < "$f")
             if [ "$n" -gt "$max" ]; then
-              echo "FAILED: $f is $n lines, limit $max -- move completed history to memory-bank/archive/"
+              echo "FAILED: $f is $n lines, limit $max -- archive to a new file in docs/archive/"
               FAIL=1
             else
               echo "ok: $f $n/$max"
