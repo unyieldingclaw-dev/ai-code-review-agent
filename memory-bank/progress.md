@@ -16,10 +16,21 @@ lineage: []
 
 # Progress Tracker
 
-**Last Updated**: 2026-11-28
+**Last Updated**: 2026-11-30
 
 > Older completed work lives in
 > [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md).
+
+## ✅ History archive moved to `docs/archive/` (2026-11-30): merged as #112 (`f9e43af`)
+
+`mb doctor` and `memory-bank-size.yml` count every `.md` under `memory-bank/`, so the four running
+histories (287,932 bytes) counted as startup context. #112 left startup context (the live files
+and `CLAUDE.md`) at 89,328 bytes, still over PMB's 25 KB ERROR threshold; slimming the live files
+is not started. The histories are frozen under dated names (`docs/archive/README.md`). #112's
+`/change-review` ACR run exited 1 with 4 of 9 chunks truncated in stderr and no `truncation` in the
+merged JSON — a live case of the `mergeResults` drop below. **Open** (#112's PR records): report
+PMB's recursive `find memory-bank`; CI's pointer check skips `docs/archive/`;
+`docs/review-log/README.md` cites an undelivered `scripts/ci-review-containment-check.sh`.
 
 ## ✅ PMB 1.1.1 → 1.3.0 (2026-11-28): merged as #109 (`4ae5b61`)
 
@@ -31,7 +42,7 @@ Delivers the commit/push review gate (rules: `systemPatterns.md`), the worktree 
 undelivered scripts, so every commit in this checkout failed 2026-11-19 → PMB #190. **Open:** S1/S2
 (user's call; see `activeContext.md`), plus the backlog in #109's PR body: gate-script tests,
 `HOOKS-GUIDE.md`/`CONTRACTS-GUIDE.md`/`CLAUDE.md` still describe the raw-hash marker,
-`memory-bank-size.yml` counted `memory-bank/archive/` (moved to `docs/archive/`), reports to PMB.
+`memory-bank-size.yml` counts every `memory-bank/` subfolder (see #112), reports to PMB.
 
 ## ✅ `--fail-fast` stops on published severity (2026-11-18): merged as #102 (`81dce80`)
 
