@@ -9,8 +9,13 @@ or changing the handoff threshold anywhere (including `memory-bank/README.md`).*
 The text below was written inside `techContext.md`. "Here" mostly means this repository, but
 "Moved here" means `techContext.md`, "editing this file" in the handoff paragraph means
 `standards/MEMORY-BANK.md`, and a bare `README.md` means `memory-bank/README.md`. The upgrade
-procedure assumes a PMB release tag; PMB has none past `v1.0.4`, and the current route is recorded
-in `memory-bank/activeContext.md`.
+procedure assumes a PMB release tag; PMB has none past `v1.0.4`. The route that worked for 1.3.0
+(#109, 2026-11-28): `mb upgrade` run from an isolated clean clone of PMB `main`, dry run first
+(#109's test plan). Before it, fetch the clone and check its `main` equals `origin/main`, with no
+difference and no untracked files under `templates/`, `scripts/`, `VERSION` or `install.*` (PMB
+#179 checks part of this, without fetching); after the dry run, confirm its `settings.json` report
+keeps both `gh pr merge` deny rules. The tag-based procedure under "`mb upgrade` — what it actually
+overwrites" is kept for when PMB tags a release; it has not been used.
 
 ### PMB-owned defects — none fixable here
 
@@ -33,16 +38,17 @@ also resolves an earlier, unexplained observation (an uncommitted `.githooks/pre
 appeared and vanished with no traceable origin): it was this same draft, in progress in a Claude
 session sharing this working directory. `calibrate.ts` now formats its own oracle log (2026-10-23).
 
-**Already fixed upstream, not delivered here (2026-10-23): ACR's `review-reminders.*` is
-worktree-blind.** Its `1.1.1` copy (`.ps1:47`, `.sh:51`) runs a bare `git rev-parse --show-toplevel`
-from the session's cwd, so a Claude commit/push from a git worktree is always denied; PR #93's
-commits had to be made by the operator from their own terminal. PMB fixed it in `a0850a3`
-(2026-09-15; repo taken from a leading quoted `cd "<path>" &&` or `git -C`), on PMB `main` but in no
-release tag, so only an `mb upgrade` from a checkout containing it delivers it — blocked; see NS-14.
+**Delivered by #109 (2026-11-28), not yet exercised here: `review-reminders.*` is no longer
+worktree-blind.** The `1.1.1` copy (`.ps1:47`, `.sh:51`) ran a bare `git rev-parse --show-toplevel`
+from the session's cwd, so a Claude commit/push from a git worktree was always denied; PR #93's
+commits had to be made by the operator from their own terminal. PMB's fix `a0850a3` (2026-09-15)
+takes the repo from a leading quoted `cd "<path>" &&` or `git -C`; the 1.3.0 copy runs
+`git -C "$context_dir" rev-parse` in `scripts/review-reminders.sh`.
 
-**The two PMB defects behind the 2026-10-24 `mb upgrade` hold are both fixed on PMB `main`;
-neither fix has run here yet.** Checked 2026-11-18 in PMB's history, and against PMB's GitHub
-`main` with the compare API, since the local PMB checkout is shallow:
+**The two PMB defects behind the 2026-10-24 `mb upgrade` hold were fixed on PMB `main` and both
+fixes ran in #109's upgrade.** Checked 2026-11-18 in PMB's history, and against PMB's GitHub
+`main` with the compare API, since the local PMB checkout is shallow. The merge kept both
+`gh pr merge` deny rules and ACR's four extra allow rules:
 
 - **`mb upgrade` overwrote `ours:.claude/settings.json` wholesale, dropping ACR's
   `permissions.deny`.** The file is `TEMPLATE_OWNED` (table below), and
@@ -58,15 +64,28 @@ neither fix has run here yet.** Checked 2026-11-18 in PMB's history, and against
 
 Also on PMB `main`: `823dafe` (#179, 2026-11-18) makes `mb upgrade` refuse to run unless the files
 it copies are committed and PMB's `main` equals its local `origin/main` ref. It does not fetch, so a
-stale ref passes, and `MB_UPGRADE_UNCHECKED=1` skips it. Whether to lift the hold, and the steps for
-the upgrade, are in `memory-bank/activeContext.md`.
+stale ref passes, and `MB_UPGRADE_UNCHECKED=1` skips it. The user lifted the hold 2026-11-19
+(recorded in the upgrade's task contract); the upgrade merged as #109.
 
 **Two PMB peer-session claims independently verified 2026-09-19–26, not just accepted:** NS-11
 (NPM_TOKEN renewal) is genuinely obsolete — ACR uses OIDC/Trusted Publishing (`release.yml`), not a
-stored token. NS-14 (PMB version drift, ACR pinned to 1.1.1 vs PMB's actual 1.2.1) is genuinely
-real, confirmed by reading both version files directly — **no upgrade action taken**, deliberately
-left to the user's own timing, especially since PMB itself hasn't tagged past `v1.0.4` despite being
-at `VERSION` 1.2.1.
+stored token. NS-14 (PMB version drift, ACR pinned to 1.1.1 vs PMB's actual 1.2.1) was genuinely
+real, confirmed by reading both version files directly. **Resolved by #109:** ACR is on `VERSION`
+1.3.0 from PMB `main` at `63a8542` (`.pmb-source`), still untagged upstream.
+
+### Working under the 1.3.0 review gate (#109)
+
+- Every commit needs `/code-review` and every push `/change-review`, each with the user's chat
+  authorization naming the review's exact hashes. The rules, and the exceptions (evidence-only
+  commits, tag-only pushes), are in `memory-bank/systemPatterns.md`, "Working With the Review
+  Gates".
+- The merge gate also refuses text that only mentions the merge command, in the cases that rules
+  file describes. A false positive to report to PMB; not yet
+  reported (#109's backlog).
+- Sync-merge acceptance (rule in that file) arrived with PMB `63a8542`, PMB #215.
+- Open, from #109's reviews: `REVIEW_GATE_SCRIPTS_DIR` (in `scripts/_review-gate-lib.sh`) lets the
+  pusher's environment choose which checker decides sync merges — report to PMB. No CI test
+  covers the gate scripts.
 
 ### PMB `/change-review` Job 7 — the exit-code contract
 
@@ -153,10 +172,11 @@ reconcile only one file, reconcile `ours:standards/MEMORY-BANK.md`** — the rea
 `.mdc` only points at it. A third file, `ours:memory-bank/README.md`, also carries a stale 80% and is
 in **neither** ownership array, so no upgrade will ever reach it.
 
-**The procedure, when the tag exists.** Two repos, and the `cd` paths are load-bearing — giving a
-cross-repo command without one sent the user to the wrong repository on 2026-08-28. Check PMB's tree
-is clean **first**: `mb upgrade` copies from PMB's _working directory_, so uncommitted edits under
-`templates/` ship as if they were the release, and PMB's tree was dirty in exactly that directory.
+**The procedure, when the tag exists** (not the route #109 used; see the top of this file). Two
+repos, and the `cd` paths are load-bearing — giving a cross-repo command without one sent the user
+to the wrong repository on 2026-08-28. Check PMB's tree is clean **first**: `mb upgrade` copies from
+PMB's _working directory_, so uncommitted edits under `templates/` ship as if they were the release,
+and PMB's tree was dirty in exactly that directory.
 
 ```powershell
 cd "C:\Users\Mizzo\Claude\Personal-Memory-Bank"; git status --short

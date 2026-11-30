@@ -16,9 +16,21 @@ lineage: []
 
 # Progress Tracker
 
-**Last Updated**: 2026-11-18
+**Last Updated**: 2026-11-28
 
 > Older completed work lives in [`archive/progress-history.md`](archive/progress-history.md).
+
+## ✅ PMB 1.1.1 → 1.3.0 (2026-11-28): merged as #109 (`4ae5b61`)
+
+`mb upgrade` from an isolated clone of PMB `main` (`c9859c8`), then re-installed from `63a8542`,
+whose sync-merge acceptance was needed to push past the GitHub "Update branch" merge on the branch.
+Delivers the commit/push review gate (rules: `systemPatterns.md`), the worktree fix and the
+`settings.json` permissions merge. `.prettierignore` skips PMB-delivered Markdown and
+`docs/review-log/`. The first pass (PMB `b6ca0aa`) shipped `.githooks/pre-commit` calling
+undelivered scripts, so every commit in this checkout failed 2026-11-19 → PMB #190. **Open:** S1/S2
+(user's call; see `activeContext.md`), plus the backlog in #109's PR body: gate-script tests,
+`HOOKS-GUIDE.md`/`CONTRACTS-GUIDE.md`/`CLAUDE.md` still describe the raw-hash marker,
+`memory-bank-size.yml` counts `archive/`, reports to PMB.
 
 ## ✅ `--fail-fast` stops on published severity (2026-11-18): merged as #102 (`81dce80`)
 
