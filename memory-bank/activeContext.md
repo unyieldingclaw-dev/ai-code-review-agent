@@ -44,9 +44,9 @@ fail open from a non-root cwd) and S2 (`git commit -n` and `git -c core.hooksPat
 (`standards/CODE-REVIEW.md`) allows only a fix, upstream in PMB or locally. The rest of #109's
 backlog is in its PR body.
 
-**Merged 2026-11-30: #112.** The history archive moved to `docs/archive/` (rules in its README),
-still never auto-read. `mb doctor` still reports ERROR: the live files and `CLAUDE.md` total
-about 89 KB against PMB's 25 KB budget.
+**Merged 2026-11-30: #112, #114.** #112 moved the history archive to `docs/archive/` (rules in its
+README); #114 moved finished history out of the live files and left startup context at 68,808
+bytes, still a `mb doctor` ERROR (over 25 KB). This file is near its 150-line cap: free lines first.
 
 **`npm run check` run directly 2026-09-17: green, 908 tests.** Calibration is nondeterministic —
 **treat a single pass as weak evidence**. Use `grep "orchestrator] dropped"` to tell a real filter
@@ -98,8 +98,8 @@ The standing capability inventory moved to `techContext.md` ("Shipped Capabiliti
 - **Per explicit direction (2026-09-18): stop building synthetic fixtures.** Next is a small labeled
   historical corpus (~10-20 real past review cases) across all three models. Not yet: any
   model-specific guard, prompt tuning, routing, or ensemble — it would mask which base model is
-  better before that is decided. That study left Devstral, the default, with the weakest case of the
-  three.
+  better before that is decided. The 2026-09-18 synthetic recall study left Devstral, the default,
+  weakest; PR #90 found that ranking does not transfer at N=2.
 - **#92 follow-ups, unscheduled:** a read trigger for changes to what ACR does with its verdict (the
   contract's rule 6), the archived reason behind the separate-tool-call marker rule, and
   `src/core/config.ts:99-100`'s stale "Parallel Execution" pointer (that section no longer exists).
