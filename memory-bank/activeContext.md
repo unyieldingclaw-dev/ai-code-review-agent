@@ -7,7 +7,7 @@ tags:
   - session/focus
   - session/blockers
   - session/next-steps
-last-reviewed: 2026-11-18
+last-reviewed: 2026-11-30
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -26,13 +26,10 @@ uses the PR's workflow file). AI review and calibration are local, on-demand, fo
 `review.yml` and `calibrate.yml` are disabled in GitHub, not edited. Long-term automation stays a
 goal, on a path that does not use the laptop. Tracked in Bastion's `memory-bank/activeContext.md`.
 
-**Merged 2026-10-23: #93, #94, #95, #96 and #92; no PR is open.** #93: calibration oracle runs
-reported as unscored, not passed — full-suite `passed` totals are now one lower for identical
-behavior. #95: the read-only Ollama server-log check (`calibration/ollamaLogCheck.ts`), PR 1 of the
-calibration-envelope contract; PR 2 (per-trial provenance) has not started. #92: the
-reviewer-composition contract, kept in `docs/architecture/reviewer-composition.md` behind a pointer
-in `systemPatterns.md` — **not auto-read; open it before changing the reviewer set**. Detail for
-each: `progress.md`.
+**The reviewer-composition contract (#92)** is in `docs/architecture/reviewer-composition.md`,
+behind a pointer in `systemPatterns.md` — **not auto-read; open it before changing the reviewer
+set**. The 2026-10-23 merges (#92–#96) are in
+[the 2026-11 context archive](../docs/archive/context-2026-11-merged-prs.md).
 
 **Merged 2026-11-18: #102.** `--fail-fast` now stops on published severity.
 Prompted by PMB's issue that ACR output has no approval verdict: confirmed (none exists); ACR will
@@ -63,17 +60,14 @@ run with a blocker reports 1 (`src/cli/index.ts:422-438`, deliberate). Four othe
 those briefs were verified wrong — do not chase them; reasons in
 [the context archive](../docs/archive/context-2026-06-to-2026-11-history.md).
 
-**Open risks, detailed in `progress.md`:**
+**Open risks** (detail: `progress.md`'s `mergeResults` entry and
+[the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md)):
 
 - Claim matchers are regexes over model prose. Both audit rounds found false negatives there; the
   evidence side has produced none. That is the fragile half.
 - `license-clean`/`dependencies` no longer couple to this repo's state; other cases unaudited.
 - `context` is still last-chunk-wins in `chunkRunner` (deliberate). `policy`/`filteredFiles` no
   longer are — both were promoted to real cross-chunk merges by #84.
-- **CI `ai-review` history (runner retired 2026-11-09; applies only if `review.yml` is re-enabled):**
-  it was slow, not broken — 8 consecutive runs to 2026-08-27 succeeded (6m43s–44m53s) and it hung
-  once (43 min, no step 1; environment-side, `run.cmd` is interactive). It is not a required check,
-  and `review.yml` `paths-ignore`s `**/*.md`.
 
 > Prior session history:
 > [the context archive](../docs/archive/context-2026-06-to-2026-11-history.md).
@@ -99,7 +93,16 @@ The standing capability inventory moved to `techContext.md` ("Shipped Capabiliti
   checkpoint), still not acted on.** Any future mitigation contract needs to separately address the
   `verified`-but-fabricated quarter; a blanket `locationCheck`-based demotion doesn't touch it.
 - **Extending PR #90's historical checkpoint past N=2 into an actual historical corpus is a
-  separate, not-yet-made decision** — the checkpoint explicitly was not that; see `progress.md`.
+  separate, not-yet-made decision** — the checkpoint explicitly was not that; see
+  [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md).
+- **Per explicit direction (2026-09-18): stop building synthetic fixtures.** Next is a small labeled
+  historical corpus (~10-20 real past review cases) across all three models. Not yet: any
+  model-specific guard, prompt tuning, routing, or ensemble — it would mask which base model is
+  better before that is decided. That study left Devstral, the default, with the weakest case of the
+  three.
+- **#92 follow-ups, unscheduled:** a read trigger for changes to what ACR does with its verdict (the
+  contract's rule 6), the archived reason behind the separate-tool-call marker rule, and
+  `src/core/config.ts:99-100`'s stale "Parallel Execution" pointer (that section no longer exists).
 - **`chunkRunner`'s `mergeResults` drops `truncation`, so exit 3 is unreachable under `--chunk`.**
   Peer-reported and live-reproduced 2026-09-01; detail in `progress.md`. **Not fixed on purpose** —
   making exit 3 reachable changes what PMB's Job 7 branches on, so it is an operator decision.
@@ -108,7 +111,8 @@ The standing capability inventory moved to `techContext.md` ("Shipped Capabiliti
   [the context archive](../docs/archive/context-2026-06-to-2026-11-history.md). The fifth, the PMB
   upgrade, is done (#109).
 - **`fetch failed` at ~307 s — fixed, merged as #98** (undici's 300 s `headersTimeout`; detail in
-  `progress.md`). **Any calibration or timing result taken before the fix with a ceiling above
+  [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md)).
+  **Any calibration or timing result taken before the fix with a ceiling above
   300 s was silently capped there**; its failures at ~307 s were that cap, not the model. **Open
   operator call:** that includes the 2026-08-27 measurement behind `techContext.md`'s "per-agent
   timeout ceiling — MEASURED, CLOSED … do not re-derive it". Its one outlier (`adversarial`, 611.7 s
@@ -116,7 +120,9 @@ The standing capability inventory moved to `techContext.md` ("Shipped Capabiliti
   near its ceiling" no longer holds; re-measuring is undecided
   ([the context archive](../docs/archive/context-2026-06-to-2026-11-history.md)).
 - **`review.yml` (disabled) runs without `--chunk`**: if re-enabled, a PR diff over `maxDiffLines`
-  (2000) is reviewed truncated. Unscheduled.
+  (2000) is reviewed truncated. Unscheduled. If re-enabled: it is not a required check, it
+  `paths-ignore`s `**/*.md`, and a timed-out `ai-review` job is worth one retry once `ollama ps`
+  shows Ollama idle, before changing `timeout-minutes`.
 - **Flaky timing test:** `tests/unit/runner.test.ts:1570` expects a 300 ms backoff to measure at
   least 300 ms; #92's CI got 299 and passed on re-run. Give it a 1 ms tolerance. Unscheduled.
 - **`.claude/contracts/active-task.json` is still tracked** although `.gitignore` now ignores
@@ -126,8 +132,8 @@ The standing capability inventory moved to `techContext.md` ("Shipped Capabiliti
 ## Environment Status
 
 **Infrastructure**: Ollama on port 11434 — required for integration tests and calibration, not for
-unit tests. **Git**: open PRs as of 2026-11-30: only #110, Dependabot's `actions/checkout`
-6.0.2 → 7.0.1 bump — a CI change, so the user's call; `#82`–`#112` are otherwise merged. The
+unit tests. **Git**: #110 (Dependabot's `actions/checkout` 6.0.2 → 7.0.1) merged 2026-11-30 as
+`ddf57a9`; read open PRs from `gh pr list`, not from here. The
 four merged 2026-09-26 PR branches are gone from the remote (`git ls-remote`, 2026-10-23). Two
 long-retained orphan branches remain (`chore/agent-calibration`, `claude/plan-overview-4dg42o`) —
 containment unproven, so both stay. **The `main` hash is deliberately not recorded here** — read it
