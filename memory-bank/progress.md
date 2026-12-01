@@ -22,6 +22,15 @@ lineage: []
 > [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md) and
 > [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md).
 
+## ✅ Finished history moved out of the live files (2026-11-30): merged as #114 (`8493066`)
+
+History-only trim: startup context 90,498 → 68,808 bytes (`mb doctor` 67.2 KB), still over 25 KB;
+going further means moving `systemPatterns.md` lessons or trimming `CLAUDE.md`, not started. What
+moved: "Archived 2026-11-30" below. **Lesson:** commit only the final `/code-review` round's
+completion. An earlier round's record fails `contain` once fixes change the patch; #114 had to be
+recut. **Open:** `mb verify-integrity` to accept the edited files (the user's call); move the lesson
+into `systemPatterns.md`'s review-gate section (a standing rule, so not a history-only change).
+
 ## ✅ History archive moved to `docs/archive/` (2026-11-30): merged as #112 (`f9e43af`)
 
 `mb doctor` and `memory-bank-size.yml` count every `.md` under `memory-bank/`, so the four running
@@ -68,8 +77,8 @@ headings:
 - **#95: PR 2 of the calibration-envelope contract (per-trial provenance in
   `calibrate.ts`/`ollamaProvider.ts`) has not started.** Its checkpoint comes first: a deliberately
   created queue wait MUST be classified queue-bound by `calibration/ollamaLogCheck.ts`, or stop and
-  report before PR 2 (announce the live check to the PMB session first). Deferred items: #95's
-  PR description.
+  report before PR 2 (announce the live check to the PMB session first). Deferred items are listed
+  in #95's PR description.
 - **Still needs `npm run format`:** hand-saved output, CLI `--out` captures, `active-task.json`,
   plan docs. #96 formats only the oracle log.
 - **Since #93, a full-suite calibration `passed` total is one lower** than before for identical
