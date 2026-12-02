@@ -7,7 +7,7 @@ tags:
   - session/focus
   - session/blockers
   - session/next-steps
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-01
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -101,8 +101,7 @@ The standing capability inventory moved to `techContext.md` ("Shipped Capabiliti
   better before that is decided. The 2026-09-18 synthetic recall study left Devstral, the default,
   weakest; PR #90 found that ranking does not transfer at N=2.
 - **#92 follow-ups, unscheduled:** a read trigger for changes to what ACR does with its verdict (the
-  contract's rule 6), the archived reason behind the separate-tool-call marker rule, and
-  `src/core/config.ts:99-100`'s stale "Parallel Execution" pointer (that section no longer exists).
+  contract's rule 6) and the archived reason behind the separate-tool-call marker rule.
 - **`chunkRunner`'s `mergeResults` drops `truncation`, so exit 3 is unreachable under `--chunk`.**
   Peer-reported and live-reproduced 2026-09-01; detail in `progress.md`. **Not fixed on purpose** —
   making exit 3 reachable changes what PMB's Job 7 branches on, so it is an operator decision.
