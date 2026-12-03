@@ -20,11 +20,12 @@ overwrites" is kept for when PMB tags a release; it has not been used.
 ### PMB-owned defects — none fixable here
 
 `TEMPLATE_OWNED`, so `mb upgrade` overwrites any local fix. Sixteen reported across two briefs, all
-one shape: **the check's _result_ is disconnected from whether it ran.** Two live examples, and it
-takes two to establish a shape — `update-reviewed.*` reads a flat `.file_path` where the payload
-nests under `tool_input`, so `last-reviewed` is never stamped and `mb doctor` reads a dead sensor;
-`pre-push-check.*` calls `mb validate`, folded into `mb doctor`, and prints its "use mb doctor"
-message as evidence of inconsistency on every push. Moved here from `activeContext.md` on
+one shape: **the check's _result_ is disconnected from whether it ran.** The two examples that
+established the shape are both fixed upstream and arrived with #109 (PMB 1.3.0):
+`update-reviewed.*` read a flat `.file_path` where the payload nests under `tool_input`, so
+`last-reviewed` was never stamped (#86 fixed it locally from 2026-09-13; the upgrade replaced that
+fix); and `pre-push-check.*` called `mb validate`, folded into `mb doctor`, and printed its "use mb
+doctor" message as evidence of inconsistency on every push. Moved here from `activeContext.md` on
 2026-08-31 — a standing fact about an upstream dependency, not session state.
 
 **A third instance, drafted then deliberately not committed here (2026-09-26): `.githooks/pre-commit`
@@ -192,8 +193,9 @@ cd "C:\Users\Mizzo\Claude\AI-Code-Review-Agent"; mb upgrade
 ```
 
 That leaves PMB in detached HEAD — return it to its branch, or the next PMB session starts detached.
-Afterwards verify `last-reviewed` actually starts stamping (the only proof the dead sensor is fixed),
-and read the upgrade's output against the table above rather than assuming it synchronised anything.
+Afterwards verify `last-reviewed` actually starts stamping (the only proof that stamping works;
+after #109 it stamped in #114 and #116 but not in #111-#113, cause not established), and
+read the upgrade's output against the table above rather than assuming it synchronised anything.
 
 **Do not copy PMB's replacement rationale verbatim.** Their own review flagged it (`[O2]`, open):
 `PMB:standards/MEMORY-BANK.md` names absolute input length as the binding variable, then argues in
