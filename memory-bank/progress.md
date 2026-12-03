@@ -7,7 +7,7 @@ tags:
   - work/completed
   - work/in-progress
   - work/backlog
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-02
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -27,9 +27,11 @@ lineage: []
 History-only trim: startup context 90,498 → 68,808 bytes (`mb doctor` 67.2 KB), still over 25 KB;
 going further means moving `systemPatterns.md` lessons or trimming `CLAUDE.md`, not started. What
 moved: "Archived 2026-11-30" below. **Lesson:** commit only the final `/code-review` round's
-completion. An earlier round's record fails `contain` once fixes change the patch; #114 had to be
-recut. **Open:** `mb verify-integrity` to accept the edited files (the user's call); move the lesson
-into `systemPatterns.md`'s review-gate section (a standing rule, so not a history-only change).
+Approve completion. An earlier round's approving record fails `contain` once fixes change the
+patch; #114 had to be recut. `mb verify-integrity` accepted the edited files after #116
+(2026-12-02); the lesson moved into `systemPatterns.md`'s review-gate section (2026-12-02), which
+edits it and this file again, so `mb verify-integrity` is due once that change merges (the
+user's call).
 
 ## ✅ History archive moved to `docs/archive/` (2026-11-30): merged as #112 (`f9e43af`)
 

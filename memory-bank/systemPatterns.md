@@ -7,7 +7,7 @@ tags:
   - architecture/decisions
   - patterns/code
   - anti-patterns
-last-reviewed: 2026-09-26
+last-reviewed: 2026-12-02
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -127,6 +127,10 @@ pre-1.3.0 substring matcher:
   written only after the user's chat message names the review's exact manifest, fingerprint and
   result hashes; each review leaves records in `docs/review-log/`. The push review runs **after**
   the last content commit, and its records go in an evidence-only commit (records alone).
+- **Of `/code-review` Approve completions, commit only the final round's.** An earlier round's
+  approving completion fails `contain` ("code review does not match containing content commit")
+  once fixes change the patch; #114 had to be recut. Non-Approve completions and interrupted
+  invocations stay as audit records (`docs/review-log/README.md`).
 - **A GitHub "Update branch" sync merge is accepted** only when
   `_review-evidence-check.py sync-merge` proves it adds nothing beyond a clean merge of the base;
   it needs git >= 2.40. Before the push, `review-evidence-check.sh contain origin/main HEAD` must
@@ -139,24 +143,21 @@ pre-1.3.0 substring matcher:
   Report upstream. **The converse also holds:** `ADVISORY_CREATE` files are copied **only when
   absent**, so an upgrade can land a rule change without its rationale — mechanics in
   `techContext.md`.
-- **`last-reviewed` is never stamped, so `mb doctor`'s staleness check reads a dead sensor.**
-  Arrives with `mb upgrade`, never a local edit.
-- **Do not "fix" this by loosening the matcher without measurement.** Anchoring to command position
-  would cut false trips, but the failure direction is _missing a real push_ — silently disabling a
-  security gate. Measure, don't inspect.
+- **`last-reviewed` is stamped by the `Write|Edit` hook** (`update-reviewed.*`; #86's local fix
+  stamped from 2026-09-13, #109 replaced it with PMB's). Not for Bash/script edits, nor when cwd is
+  not the repo root (relative path, `|| true`). #114 and #116 stamped; #111-#113 did not, cause
+  not established — so a stale date is weak evidence of staleness.
+- **Do not "fix" the gated-verb matcher by loosening it without measurement.** Anchoring to
+  command position would cut false trips, but the failure direction is _missing a real push_ —
+  silently disabling a security gate. Measure, don't inspect.
 
 ### Verifying Your Own Edits to Prose Files (learned 2026-08-31)
 
 - **Prettier reflows blocks after every write**, so a literal string match against text written one
   step earlier is unstable: the line breaks move under you between the write and the next match.
   Anchor on **line ranges**, or on text that was already committed and formatted.
-- **Verify prose whitespace-normalised.** Line-wise `grep` reports false _absences_ on wrapped
-  markdown, because the phrase spans a line break. `grep -c` reports false _presences_ when the
-  string survives inside a note that records its own deletion. Both directions fail; normalise
-  whitespace before believing either.
 - **Subagents mutate the repo.** Tell review agents explicitly not to edit, and read `git status`
   before staging rather than assuming a review was read-only.
-- Corollary to the gated-verb rule above: **write the script to a file and run the file.**
 
 ### Stacked PRs, and Fields That Must Reach Every Formatter (learned 2026-08-26)
 
@@ -201,10 +202,8 @@ pre-1.3.0 substring matcher:
   actually lost by discarding it here.
 - **Merging one PR pushes every other open PR to `BEHIND` again, not just once** (2026-09-26).
   Budget for N merges when N PRs are open together.
-
-- **Memory-bank line caps are CI-enforced** (`ci.yml`, "Memory bank size limits"), so an
-  overflowing edit fails the build. Archive the evidence, keep the rule, and **leave headroom** —
-  rationale in [`README.md`](README.md).
+- **Memory-bank caps are CI-enforced: leave headroom; archive, never compress** —
+  [README](README.md).
 
 ### Falsify Before You Trust It (2026-08-21, reconfirmed through 2026-08-27)
 
@@ -268,18 +267,15 @@ assertion that could not fail. Illustration:
 - **Count how many of a batch actually fail.** Those that do not are guard tests, and must not be
   counted as evidence the bug is covered. Ordering can hide this: put the substantive value last,
   or the assertion passes under the unfixed behaviour too.
-
-### Mutation Proof — a Green Suite Is Not Evidence (2026-09-01)
-
-A test that has never failed for the right reason has not been shown to test anything. Before
-claiming a behaviour is covered, **revert it in the source and confirm the expected test dies.**
-This is the **Falsify Before You Trust It** rule above, applied to tests.
-
+- **Mutation proof, for any coverage claim** (2026-09-01): a test that has never failed for the
+  right reason has not been shown to test anything. Revert the behaviour in source and confirm the
+  expected test dies.
 - **Count guards separately, never as regression evidence.** A test asserting _absence_ passes just
   as well when the feature is deleted outright. Worth keeping, worthless as proof.
 - **Include a no-op control.** A harness that cannot tell "killed nothing" from "harness broke" is
   not evidence; a comment-only mutation must kill zero tests.
-- **An unparseable run is INCONCLUSIVE, never zero** — that bug reported a false survivor here.
+- **An unparseable run is INCONCLUSIVE, never zero** — counting one as zero reported a false
+  survivor.
 - **A surviving mutation is usually a test gap, not a harness bug.** Establish which before
   concluding either; the one found this way was a real gap.
 - **Write after every edit and verify restoration by hash.**
