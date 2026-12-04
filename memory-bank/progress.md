@@ -7,7 +7,7 @@ tags:
   - work/completed
   - work/in-progress
   - work/backlog
-last-reviewed: 2026-12-02
+last-reviewed: 2026-12-03
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -16,22 +16,33 @@ lineage: []
 
 # Progress Tracker
 
-**Last Updated**: 2026-11-30
+**Last Updated**: 2026-12-03
 
 > Older completed work lives in
 > [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md) and
 > [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md).
 
+## ✅ Review-gate lesson and stamping corrections (2026-12-03): merged as #117 (`386c6b0`)
+
+`systemPatterns.md` 297 → 293 lines, bytes essentially unchanged (19,035 → 18,966), so the
+startup context budget is untouched: Mutation Proof folded into "Falsify Before You Trust It",
+exact duplicates removed, the Approve-completion review-gate rule added, and the "never stamped"
+claims corrected there and in `docs/architecture/pmb-integration.md`. Integrity status is no longer
+tracked here: every memory-bank merge leaves `mb verify-integrity` due, and the pre-push check
+reports the mismatch. **Open** (#117's PR records): keep the per-PR stamp list in one place
+(`systemPatterns.md` and `docs/architecture/pmb-integration.md` both carry it); note the
+same-fingerprint case in `systemPatterns.md`'s non-Approve sentence; bump `systemPatterns.md`'s
+body "Last Updated"; say in `docs/review-log/README.md` that superseded Approve completions cannot
+be committed. Headroom against the README's 100-180 target is the `systemPatterns.md` size call
+parked in `activeContext.md`.
+
 ## ✅ Finished history moved out of the live files (2026-11-30): merged as #114 (`8493066`)
 
 History-only trim: startup context 90,498 → 68,808 bytes (`mb doctor` 67.2 KB), still over 25 KB;
 going further means moving `systemPatterns.md` lessons or trimming `CLAUDE.md`, not started. What
-moved: "Archived 2026-11-30" below. **Lesson:** commit only the final `/code-review` round's
-Approve completion. An earlier round's approving record fails `contain` once fixes change the
-patch; #114 had to be recut. `mb verify-integrity` accepted the edited files after #116
-(2026-12-02); the lesson moved into `systemPatterns.md`'s review-gate section (2026-12-02), which
-edits it and this file again, so `mb verify-integrity` is due once that change merges (the
-user's call).
+moved: "Archived 2026-11-30" below. **Lesson:** #114 had to be recut; the rule is the "Of
+`/code-review` Approve completions, commit only the final round's" bullet in `systemPatterns.md`'s
+review-gate section.
 
 ## ✅ History archive moved to `docs/archive/` (2026-11-30): merged as #112 (`f9e43af`)
 
