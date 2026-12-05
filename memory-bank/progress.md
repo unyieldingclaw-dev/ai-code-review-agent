@@ -7,7 +7,7 @@ tags:
   - work/completed
   - work/in-progress
   - work/backlog
-last-reviewed: 2026-12-03
+last-reviewed: 2026-12-05
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -16,11 +16,18 @@ lineage: []
 
 # Progress Tracker
 
-**Last Updated**: 2026-12-03
+**Last Updated**: 2026-12-05
 
 > Older completed work lives in
 > [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md) and
 > [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md).
+
+## ✅ Project `CLAUDE.md` trim (2026-12-05): merged as #119 (`a29bdfe`)
+
+PR 1 of the startup-context work. Token Budget now points at the global `~/.claude/CLAUDE.md`
+and the settings keys instead of copying them, and compaction recovery re-reads the five listed
+files. `CLAUDE.md` 176 → 156 lines, 10,707 → 9,871 bytes; startup context 67.9 KB. **Open:**
+#119's PR records; next is PR 2 (`systemPatterns.md` line headroom).
 
 ## ✅ Review-gate lesson and stamping corrections (2026-12-03): merged as #117 (`386c6b0`)
 
