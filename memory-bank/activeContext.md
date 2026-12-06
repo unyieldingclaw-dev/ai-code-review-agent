@@ -7,7 +7,7 @@ tags:
   - session/focus
   - session/blockers
   - session/next-steps
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-05
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -105,10 +105,10 @@ The standing capability inventory moved to `techContext.md` ("Shipped Capabiliti
 - **`chunkRunner`'s `mergeResults` drops `truncation`, so exit 3 is unreachable under `--chunk`.**
   Peer-reported and live-reproduced 2026-09-01; detail in `progress.md`. **Not fixed on purpose** —
   making exit 3 reachable changes what PMB's Job 7 branches on, so it is an operator decision.
-- **4 operator calls parked, unmade** (corroboration-downgrade contract, `systemPatterns.md` size,
-  `ping()`'s substring guess, `--chunk` as default) — full detail in
-  [the context archive](../docs/archive/context-2026-06-to-2026-11-history.md). The fifth, the PMB
-  upgrade, is done (#109).
+- **3 operator calls parked, unmade** (corroboration-downgrade contract, `ping()`'s substring
+  guess, `--chunk` as default) — full detail in
+  [the context archive](../docs/archive/context-2026-06-to-2026-11-history.md). Two are settled:
+  the PMB upgrade (#109) and `systemPatterns.md` size (startup-context plan, 2026-12-05).
 - **`fetch failed` at ~307 s — fixed, merged as #98** (undici's 300 s `headersTimeout`; detail in
   [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md)).
   **Any calibration or timing result taken before the fix with a ceiling above

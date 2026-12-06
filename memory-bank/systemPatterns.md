@@ -7,7 +7,7 @@ tags:
   - architecture/decisions
   - patterns/code
   - anti-patterns
-last-reviewed: 2026-12-02
+last-reviewed: 2026-12-05
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -161,49 +161,11 @@ pre-1.3.0 substring matcher:
 
 ### Stacked PRs, and Fields That Must Reach Every Formatter (learned 2026-08-26)
 
-- **Never `--delete-branch` while a stacked child exists.** GitHub closes a PR whose _base_ branch
-  is deleted rather than retargeting it (this killed #56). Merge the parent bare, retarget the
-  child with `gh pr edit N --base main`, then delete the branch. **Such a PR can then be neither
-  reopened nor retargeted** — open a fresh PR on `main` and merge `main` in.
-- **A stacked PR never runs `test`** — `ci.yml` fires on `pull_request: branches: [main]` only, so
-  green on one means the check never ran, not that it passed.
-- **A new `Finding`/`ReviewResult` field must reach every surface that renders a verdict — SIX,
-  and the count is the point.** Four formatters (`cli/formatter.ts`,
-  `cli/formatters/{sarif,githubAnnotations}.ts`, `mcp/formatter.ts`) plus two that are **not**
-  formatters and were therefore invisible to this rule's own earlier wording: `review.yml`, which
-  renders the PR comment and the Step Summary from two hand-written inline scripts, and
-  `vscode-extension`, a separate package holding its own copy of the envelope. Check MCP first
-  (its reader is an LLM with no terminal to cross-check) and remember the workflow renderer is the
-  highest-visibility of the six. Which fields missed which surfaces:
-  [the systemPatterns archive](../docs/archive/systemPatterns-2026-07-to-2026-10-history.md).
-- **Release tagging: tag only after the release PR merges, verify the version first, and re-check
-  a cleanup command against current state before re-running it** (2026-08-27, three incidents).
-  Carries a separate rule worth stating on its own: **a remediation correct five minutes ago is not
-  self-evidently correct now.** Narrative:
-  [the systemPatterns archive](../docs/archive/systemPatterns-2026-07-to-2026-10-history.md).
-  Tag with the guard, which covers the version but not the delete:
-
-  ```powershell
-  git checkout main; git pull; if ((node -p "require('./package.json').version") -eq "X.Y.Z") { git tag vX.Y.Z; git push origin vX.Y.Z } else { "ABORT: main is not at X.Y.Z" }
-  ```
-
-- **Squash-merge blinds git's own merged-detection** (2026-08-27). `git branch --merged` listed
-  **0 of 11** landed branches, so a cleanup trusting it does nothing and the obvious fix
-  (force-delete) drops the verification that made forcing safe. Verify the local tip equals the
-  merged PR's `headRefOid`, and when one differs check **both** directions.
-
-- **`gh pr merge` is denied to Claude** (`permissions.deny` in `.claude/settings.json`) and this is
-  intentional. The user merges. Do not route around a denial; stop and ask.
-
-- **`.claude/contracts/active-task.json` is single-slot, so two long-lived branches collide on it**
-  (2026-09-26, hit twice in one session: PR #88 vs #90, then #85 vs #90). Resolution: keep the
-  newer completed record. The file is scratch state, not an audit trail — each task's durable
-  record already lives in `progress.md`/`CHANGELOG.md`/the PR body, so the older side is never
-  actually lost by discarding it here.
-- **Merging one PR pushes every other open PR to `BEHIND` again, not just once** (2026-09-26).
-  Budget for N merges when N PRs are open together.
-- **Memory-bank caps are CI-enforced: leave headroom; archive, never compress** —
-  [README](README.md).
+Stacked-PR and branch-cleanup hazards, the six surfaces a new `Finding`/`ReviewResult` field must
+reach, release tagging, the `gh pr merge` denial and the single-slot contract file. **Read it
+before stacking PRs, tagging a release, cleaning up branches, or adding a `Finding` or
+`ReviewResult` field:**
+[`docs/architecture/git-workflow-lessons.md`](../docs/architecture/git-workflow-lessons.md).
 
 ### Falsify Before You Trust It (2026-08-21, reconfirmed through 2026-08-27)
 
@@ -291,3 +253,5 @@ assertion that could not fail. Illustration:
 - ❌ Replace PMB's `/code-review` — both coexist
 - ❌ Use `think: false` for agents (reasoning depth required)
 - ❌ Re-litigate Option B (coexistence decision is final)
+- ❌ Compress memory-bank text to fit its CI-enforced cap: leave headroom, and archive instead
+  ([README](README.md))
