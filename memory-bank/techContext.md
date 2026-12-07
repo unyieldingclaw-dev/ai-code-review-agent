@@ -85,11 +85,12 @@ is not reproduced — `npm test` prints the real inventory.
 
 ### Agent Thinking Config
 
-All agents request `think: true`, but `OllamaProvider.supportsThinking()` only honors it for
-models whose name starts with `qwen` or `deepseek-r1` — it's silently a no-op for the actual
-configured default (`devstral`), which doesn't support it. Unlike Google-Organizer (which uses
-`think: false` unconditionally), the intent is that reasoning depth matters for code review
-quality on models that support it.
+Agents request `think: true`; `testGen` sends `false`, against the rule below (unreconciled). Since
+#80, `OllamaProvider` asks Ollama's `/api/show` once per run and sends it only to models listing
+`thinking` (a failed probe omits it, warns on stderr, re-probes next call); the name guess it
+replaced failed `qwen2.5-coder` with HTTP 400. Default `devstral` lists no `thinking`, so default
+runs send none. Unlike Google-Organizer (which uses `think: false` unconditionally), the intent is
+that reasoning depth matters for code review quality on models that support it.
 
 The _rule_ this supports — never use `think: false` — stays in `systemPatterns.md` under
 **Never Do This**.
