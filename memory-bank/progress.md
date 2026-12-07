@@ -7,7 +7,7 @@ tags:
   - work/completed
   - work/in-progress
   - work/backlog
-last-reviewed: 2026-12-06
+last-reviewed: 2026-12-07
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -16,11 +16,32 @@ lineage: []
 
 # Progress Tracker
 
-**Last Updated**: 2026-12-06
+**Last Updated**: 2026-12-07
 
 > Older completed work lives in
 > [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md) and
 > [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md).
+
+## ✅ `techContext.md` inventory behind a pointer (2026-12-07): merged as #124 (`5590c15`)
+
+PR 3, the last of the startup-context work. "Key Source Files", "Plan & Spec Documents" and
+"Shipped Capabilities" moved to `docs/architecture/codebase-inventory.md` word for word except one
+heading level and four stale lines corrected on the way: the `runner.ts` timeout row, the CLI flag
+list (now `README.md`'s Usage table), a dead "Verified state" pointer, and "`main` and npm are in
+sync", which was false. The open VS Code distribution call stays in `techContext.md`.
+`techContext.md` 238 → 198 lines; startup context 62.4 KB (`mb doctor`), still over its 25 KB
+ERROR threshold, and no further cut is recorded. **Open:** #124's PR records; `main` has unreleased
+fixes since `v1.15.0` (`git log v1.15.0..main -- src`), and releasing is the owner's call;
+`techContext.md`'s "Agent Thinking Config" still describes the name-prefix guess #80 replaced.
+
+## ✅ ACR raster logo (2026-12-06): merged as #122 (`5c50601`)
+
+`README.md` shows the owner-approved raster logo (`assets/branding/logo-original.png`),
+`emblem-crop-960.png` is added, and `icon-128.png` is replaced with the approved export; #106's
+vector adaptations stay, marked superseded, in `assets/branding/README.md`. Documentation and media
+only. ACR is not counted as coverage in its reviews: not run in `/code-review`, killed by the
+low-memory reaper in `/change-review`. **Open:** the GitHub social preview was not set on
+2026-12-05; a raster-matched one is a follow-up.
 
 ## ✅ `systemPatterns.md` lessons behind a pointer (2026-12-06): merged as #121 (`8efda79`)
 
@@ -29,7 +50,7 @@ section moved word for word, except the heading level and two link paths, to
 `docs/architecture/git-workflow-lessons.md`; `systemPatterns.md` keeps a pointer saying when to read
 it, and its "archive, never compress" bullet stays as a "Never Do This" entry. `systemPatterns.md`
 293 → 257 lines (CI cap 300, README target 100-180); startup context 65.7 KB (`mb doctor`).
-**Open:** #121's PR records; next is PR 3.
+**Open:** #121's PR records (merged as #123); PR 3 merged as #124.
 
 ## ✅ Project `CLAUDE.md` trim (2026-12-05): merged as #119 (`a29bdfe`)
 
