@@ -28,12 +28,12 @@ lineage: []
 `/api/show` capability probe, says default `devstral` lists no `thinking` so default runs send none,
 and names `testGen`'s `think: false` as unreconciled with the rule. Documentation only;
 `techContext.md` 198 → 199 lines (`memory-bank-size.yml` warns above 200). **Open:** #126's PR
-records; `testGen.ts:66` passes `think: false` against `systemPatterns.md`'s "Use `think: false`
-for agents" (Never Do This) and `projectbrief.md`'s "All 9 specialist agents use `think: true`",
-and `OllamaProvider.chat()` drops a false `think` from the request, so Ollama's own default applies
-and the opt-out may not take effect: fix the code or record an exception; separately,
-`calibration/responseTruncationDiagnostic.ts` still gates `think` on the old `qwen`/`deepseek-r1`
-name check.
+records (merged as #127); `testGen.ts:66` passes `think: false` against `systemPatterns.md`'s
+"Use `think: false` for agents" (Never Do This) and `projectbrief.md`'s "All 9 specialist agents
+use `think: true`", and `OllamaProvider.chat()` drops a false `think` from the request, so
+Ollama's own default applies and the opt-out may not take effect: fix the code or record an
+exception; separately, `calibration/responseTruncationDiagnostic.ts` still gates `think` on the
+old `qwen`/`deepseek-r1` name check.
 
 ## ✅ `techContext.md` inventory behind a pointer (2026-12-07): merged as #124 (`5590c15`)
 
