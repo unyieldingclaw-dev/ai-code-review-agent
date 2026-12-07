@@ -7,7 +7,7 @@ tags:
   - session/focus
   - session/blockers
   - session/next-steps
-last-reviewed: 2026-12-06
+last-reviewed: 2026-12-07
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -16,7 +16,7 @@ lineage: []
 
 # Active Context - Current State
 
-**Last Updated**: 2026-12-06
+**Last Updated**: 2026-12-07
 
 ## Current Focus
 
@@ -44,9 +44,9 @@ fail open from a non-root cwd) and S2 (`git commit -n` and `git -c core.hooksPat
 (`standards/CODE-REVIEW.md`) allows only a fix, upstream in PMB or locally. The rest of #109's
 backlog is in its PR body.
 
-**Merged 2026-11-30: #112, #114.** #112 moved the history archive to `docs/archive/` (rules in its
-README); #114 moved finished history out of the live files and left startup context at 68,808
-bytes, still a `mb doctor` ERROR (over 25 KB). This file is near its 150-line cap: free lines first.
+**Startup context: 62.4 KB on 2026-12-07, still over `mb doctor`'s 25 KB ERROR threshold.** The
+2026-12 startup-context work moved reference text behind pointers to free line headroom; no further
+cut is recorded. Detail in `progress.md`.
 
 **`npm run check` run directly 2026-09-17: green, 908 tests.** Calibration is nondeterministic —
 **treat a single pass as weak evidence**. Use `grep "orchestrator] dropped"` to tell a real filter
@@ -75,7 +75,8 @@ those briefs were verified wrong — do not chase them; reasons in
 ## What's Working
 
 The standing capability inventory moved to `techContext.md` ("Shipped Capabilities") on
-2026-08-28 — it is what exists, not what this session is doing, and it was the bulk of this file.
+2026-08-28 and on to `docs/architecture/codebase-inventory.md` on 2026-12-07 — it is what exists,
+not what this session is doing, and it was the bulk of this file.
 
 ## Next Steps
 
@@ -105,11 +106,10 @@ The standing capability inventory moved to `techContext.md` ("Shipped Capabiliti
 - **`chunkRunner`'s `mergeResults` drops `truncation`, so exit 3 is unreachable under `--chunk`.**
   Peer-reported and live-reproduced 2026-09-01; detail in `progress.md`. **Not fixed on purpose** —
   making exit 3 reachable changes what PMB's Job 7 branches on, so it is an operator decision.
-- **3 operator calls parked, unmade** (corroboration-downgrade contract, `ping()`'s substring
-  guess, `--chunk` as default) — full detail in
-  [the context archive](../docs/archive/context-2026-06-to-2026-11-history.md). Two are settled:
-  the PMB upgrade (#109) and `systemPatterns.md` size (#121: under the 300 cap, still above the
-  README's 100-180 target).
+- **3 operator calls parked in the archive, unmade** (corroboration-downgrade contract, `ping()`'s
+  substring guess, `--chunk` as default) — full detail in
+  [the context archive](../docs/archive/context-2026-06-to-2026-11-history.md). Other open calls
+  sit in their own bullets.
 - **`fetch failed` at ~307 s — fixed, merged as #98** (undici's 300 s `headersTimeout`; detail in
   [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md)).
   **Any calibration or timing result taken before the fix with a ceiling above
