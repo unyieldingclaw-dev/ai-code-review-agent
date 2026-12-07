@@ -22,6 +22,19 @@ lineage: []
 > [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md) and
 > [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md).
 
+## ✅ "Agent Thinking Config" corrected (2026-12-07): merged as #126 (`b79c19b`)
+
+`techContext.md`'s paragraph described the model-name guess #80 replaced. It now describes the
+`/api/show` capability probe, says default `devstral` lists no `thinking` so default runs send none,
+and names `testGen`'s `think: false` as unreconciled with the rule. Documentation only;
+`techContext.md` 198 → 199 lines (`memory-bank-size.yml` warns above 200). **Open:** #126's PR
+records; `testGen.ts:66` passes `think: false` against `systemPatterns.md`'s "Use `think: false`
+for agents" (Never Do This) and `projectbrief.md`'s "All 9 specialist agents use `think: true`",
+and `OllamaProvider.chat()` drops a false `think` from the request, so Ollama's own default applies
+and the opt-out may not take effect: fix the code or record an exception; separately,
+`calibration/responseTruncationDiagnostic.ts` still gates `think` on the old `qwen`/`deepseek-r1`
+name check.
+
 ## ✅ `techContext.md` inventory behind a pointer (2026-12-07): merged as #124 (`5590c15`)
 
 PR 3, the last of the startup-context work. "Key Source Files", "Plan & Spec Documents" and
@@ -30,9 +43,9 @@ heading level and four stale lines corrected on the way: the `runner.ts` timeout
 list (now `README.md`'s Usage table), a dead "Verified state" pointer, and "`main` and npm are in
 sync", which was false. The open VS Code distribution call stays in `techContext.md`.
 `techContext.md` 238 → 198 lines; startup context 62.4 KB (`mb doctor`), still over its 25 KB
-ERROR threshold, and no further cut is recorded. **Open:** #124's PR records; `main` has unreleased
-fixes since `v1.15.0` (`git log v1.15.0..main -- src`), and releasing is the owner's call;
-`techContext.md`'s "Agent Thinking Config" still describes the name-prefix guess #80 replaced.
+ERROR threshold, and no further cut is recorded. **Open:** #124's PR records (merged as #125);
+`main` has unreleased fixes since `v1.15.0` (`git log v1.15.0..main -- src`), and releasing is the
+owner's call; the stale "Agent Thinking Config" was corrected by #126.
 
 ## ✅ ACR raster logo (2026-12-06): merged as #122 (`5c50601`)
 
