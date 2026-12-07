@@ -7,7 +7,7 @@ tags:
   - session/focus
   - session/blockers
   - session/next-steps
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-06
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -16,7 +16,7 @@ lineage: []
 
 # Active Context - Current State
 
-**Last Updated**: 2026-11-30
+**Last Updated**: 2026-12-06
 
 ## Current Focus
 
@@ -108,7 +108,8 @@ The standing capability inventory moved to `techContext.md` ("Shipped Capabiliti
 - **3 operator calls parked, unmade** (corroboration-downgrade contract, `ping()`'s substring
   guess, `--chunk` as default) — full detail in
   [the context archive](../docs/archive/context-2026-06-to-2026-11-history.md). Two are settled:
-  the PMB upgrade (#109) and `systemPatterns.md` size (startup-context plan, 2026-12-05).
+  the PMB upgrade (#109) and `systemPatterns.md` size (#121: under the 300 cap, still above the
+  README's 100-180 target).
 - **`fetch failed` at ~307 s — fixed, merged as #98** (undici's 300 s `headersTimeout`; detail in
   [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md)).
   **Any calibration or timing result taken before the fix with a ceiling above

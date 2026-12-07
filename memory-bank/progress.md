@@ -7,7 +7,7 @@ tags:
   - work/completed
   - work/in-progress
   - work/backlog
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-06
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -16,18 +16,27 @@ lineage: []
 
 # Progress Tracker
 
-**Last Updated**: 2026-12-05
+**Last Updated**: 2026-12-06
 
 > Older completed work lives in
 > [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md) and
 > [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md).
+
+## ✅ `systemPatterns.md` lessons behind a pointer (2026-12-06): merged as #121 (`8efda79`)
+
+PR 2 of the startup-context work. The "Stacked PRs, and Fields That Must Reach Every Formatter"
+section moved word for word, except the heading level and two link paths, to
+`docs/architecture/git-workflow-lessons.md`; `systemPatterns.md` keeps a pointer saying when to read
+it, and its "archive, never compress" bullet stays as a "Never Do This" entry. `systemPatterns.md`
+293 → 257 lines (CI cap 300, README target 100-180); startup context 65.7 KB (`mb doctor`).
+**Open:** #121's PR records; next is PR 3.
 
 ## ✅ Project `CLAUDE.md` trim (2026-12-05): merged as #119 (`a29bdfe`)
 
 PR 1 of the startup-context work. Token Budget now points at the global `~/.claude/CLAUDE.md`
 and the settings keys instead of copying them, and compaction recovery re-reads the five listed
 files. `CLAUDE.md` 176 → 156 lines, 10,707 → 9,871 bytes; startup context 67.9 KB. **Open:**
-#119's PR records; next is PR 2 (`systemPatterns.md` line headroom).
+#119's PR records; PR 2 merged as #121.
 
 ## ✅ Review-gate lesson and stamping corrections (2026-12-03): merged as #117 (`386c6b0`)
 
@@ -40,8 +49,8 @@ reports the mismatch. **Open** (#117's PR records): keep the per-PR stamp list i
 (`systemPatterns.md` and `docs/architecture/pmb-integration.md` both carry it); note the
 same-fingerprint case in `systemPatterns.md`'s non-Approve sentence; bump `systemPatterns.md`'s
 body "Last Updated"; say in `docs/review-log/README.md` that superseded Approve completions cannot
-be committed. Headroom against the README's 100-180 target is the `systemPatterns.md` size call
-parked in `activeContext.md`.
+be committed. #121 settled the size call as headroom under the 300 cap; the file is still above
+the README's 100-180 target.
 
 ## ✅ Finished history moved out of the live files (2026-11-30): merged as #114 (`8493066`)
 
