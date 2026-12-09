@@ -355,6 +355,13 @@ export interface ReviewResult {
   // run early is a different state with a different remedy, and routing it to exit 3 would tell
   // a consumer to re-run with a flag it already passed. Recorded as its own field so the
   // surfaces can say what happened without moving any exit code.
+  //
+  // `reviewed` is an execution count (chunks whose run() returned), NOT proof of coverage.
+  // `reviewed === total` still allows a chunk the runner truncated, agents that failed (those
+  // are in agentStatus), and binary payloads omitted before the split. Truncation inside a
+  // chunk is also absent from this envelope: mergeResults drops `truncation` under --chunk,
+  // which leaves exit 3 unreachable there. That is parked as an operator decision because
+  // fixing it changes what PMB's /change-review Job 7 branches on (memory-bank/progress.md).
   chunking?: { total: number; reviewed: number }
   context?: {
     mode: 'none' | 'memory-bank'

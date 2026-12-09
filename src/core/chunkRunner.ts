@@ -48,6 +48,7 @@
 // non-overlapping diff content, and genuinely cosmetic (a near-duplicate finding shown twice)
 // rather than a correctness problem, unlike the boundary-drop issue above.
 import type { SwarmRunner } from './runner.js'
+import { applyIgnoreFilter } from './runner.js'
 import type {
   ReviewInput,
   ReviewResult,
@@ -62,7 +63,8 @@ import type {
   ToolAvailabilityMetadata,
 } from './schema.js'
 import { SEVERITY_RANK, TOOL_LABELS } from './schema.js'
-import { splitByFileBoundary } from './diffSplit.js'
+import { splitByFileBoundary, omitBinaryPatches, describeBinaryOmission } from './diffSplit.js'
+import type { BinaryOmissionResult } from './diffSplit.js'
 import { extractChangedFiles } from './policyFilter.js'
 
 // Re-exported for the existing chunkRunner.test.ts contract tests; defined in diffSplit.ts so
@@ -85,12 +87,30 @@ export async function runChunked(
   onProgress?: (event: AgentProgressEvent) => void,
   contextMode: 'none' | 'memory-bank' = 'none'
 ): Promise<ReviewResult> {
-  const chunks = splitByFileBoundary(input.diff, maxDiffLines)
+  // Ignored files first, binary payloads second, both BEFORE the split, in the same order each
+  // chunk's preprocessDiff applies them. Its repeat of both changes nothing here, and it is told
+  // not to report binary sections, because its per-chunk view differs (see preprocessDiff) and
+  // this whole-diff pass reports each section once. Ignored files first so the omission counts
+  // below describe review input only. Binary before the split
+  // because, left in, one image's base85 lines became a single oversized chunk that the runner
+  // then truncated to its first maxDiffLines lines -- data no agent can read.
+  const reviewable = applyIgnoreFilter(input.diff, input.projectPath, runner.ignorePaths)
+  const binary = omitBinaryPatches(reviewable)
+  const chunks = splitByFileBoundary(binary.diff, maxDiffLines)
 
+  // WHY this line claims nothing about coverage: it prints before any chunk runs, a text section
+  // larger than maxDiffLines is still its own chunk that the runner truncates, and omitted binary
+  // content is never reviewed at all. What happened is reported after the loop instead, from the
+  // per-chunk results.
   console.warn(
-    `[ai-review] Diff split into ${chunks.length} chunk(s) of up to ${maxDiffLines} lines each ` +
-      `(--chunk) -- full diff coverage, ${chunks.length}x the LLM calls.`
+    `[ai-review] prepared ${chunks.length} chunk(s); configured line limit ${maxDiffLines} (--chunk).`
   )
+  // The count-only malformed-binary WARNING a non-chunked run prints from preprocessDiff, printed
+  // here once for the whole diff (each chunk's run is told not to repeat it). Only the WARNING:
+  // the omitted and unavailable counts are in the summary after the run, so zeroing them here
+  // keeps each count on stderr once.
+  const malformedOnly = { ...binary, omittedSections: 0, unavailableSections: 0 }
+  for (const line of describeBinaryOmission(malformedOnly)) console.warn(line)
 
   const results: ReviewResult[] = []
   for (const [i, chunkDiff] of chunks.entries()) {
@@ -99,22 +119,49 @@ export async function runChunked(
     // `[1/4] security` prints with the IDENTICAL index on every chunk, with nothing else in the
     // stderr stream marking where one chunk ends and the next begins. A real multi-chunk report
     // had to be hand-reconstructed into a chunk-by-chunk table by the reader for exactly this
-    // reason. The one-time "split into N chunks" line above announces the total once; this says
+    // reason. The one-time "prepared N chunk(s)" line above announces the total once; this says
     // which one is running now.
     console.warn(
       `[ai-review] chunk ${i + 1}/${chunks.length} (${chunkDiff.split('\n').length} lines)`
     )
     const chunkInput: ReviewInput = { ...input, diff: chunkDiff }
-    const result = await runner.run(chunkInput, onProgress, contextMode)
+    const result = await runner.run(chunkInput, onProgress, contextMode, { binaryReported: true })
     results.push(attributeChunkSkips(result, chunkDiff))
     if (result.earlyExit) break // --fail-fast should stop across chunks too, not just within one
   }
 
+  console.warn(describeChunkedRun(results, chunks.length, binary))
   // chunks.length, not results.length: the break above leaves results short, and the gap between
   // the two IS the finding. Passing both is what lets the merged envelope say "2 of 5 reviewed"
   // instead of looking identical to a complete 2-chunk run -- which is exactly what it looked
   // like before, since mergeResults only ever sees the chunks that ran.
   return mergeResults(results, maxFindings, chunks.length)
+}
+
+// The post-run stderr summary. It reports what was left out before review (binary payloads),
+// what git never sent (unavailable binary), what was kept but not recognised (malformed), what
+// the runner cut per chunk (from each chunk's own `truncation` metadata, measured on the prepared
+// chunk), and how many chunks ran. Binary counts exclude ignored files. "Prepared input", not
+// "text": a truncated chunk can hold preserved malformed binary rather than text. Every count is
+// printed even when zero, and the line asserts no coverage: "executed" counts run() calls, as
+// `chunking.reviewed` does.
+export function describeChunkedRun(
+  results: ReviewResult[],
+  prepared: number,
+  binary: BinaryOmissionResult
+): string {
+  // Read per chunk, before the merge: mergeResults drops `truncation` (parked, see its comment).
+  const truncations = results.flatMap((r) => (r.truncation?.truncated ? [r.truncation] : []))
+  const excluded = truncations.reduce((sum, t) => sum + (t.originalLines - t.keptLines), 0)
+  return (
+    `[ai-review] --chunk summary: executed ${results.length} of ${prepared} prepared chunk(s); ` +
+    `prepared input truncated in ${truncations.length} chunk(s) ` +
+    `(${excluded} prepared lines excluded); ` +
+    `binary payloads omitted from ${binary.omittedSections} section(s) ` +
+    `(${binary.omittedLines} lines); binary content unavailable in ` +
+    `${binary.unavailableSections} section(s); malformed binary sections left unchanged: ` +
+    `${binary.malformedSections}.`
+  )
 }
 
 // Mirrors OrchestratorAgent.capAndSort exactly (severity desc, then VERIFIED > INFERRED >
@@ -199,7 +246,11 @@ function mergeResults(
     ...(last.earlyExit ? { earlyExit: last.earlyExit } : {}),
     // Always set, not only when short: every surface gates its banner on `reviewed < total`, so
     // an absent field on a complete run and an absent field on an old archived result would be
-    // indistinguishable. Stating full coverage explicitly is what makes the short case legible.
+    // indistinguishable. Stating the counts explicitly is what makes the short case legible.
+    // `reviewed` is an EXECUTION count -- chunks whose run() returned -- not proof of coverage: a
+    // chunk the runner truncated, whose agents failed, or whose binary payloads were omitted
+    // before the split still counts. Its truncation is not in this envelope at all (see the
+    // `truncation` omission below); the stderr summary in runChunked reports it.
     chunking: { total: totalChunks, reviewed: results.length },
     // MAX, not last-chunk-wins. `total` inside runner.run() is derived per chunk -- the
     // migration-safety gate and agentPolicy both consult that chunk's changed files -- so the
