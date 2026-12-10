@@ -48,6 +48,40 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Git binary patches were sent to the model as base85 text, and `--chunk` claimed full
+  coverage.** A packet built with `git diff --binary` (as `/change-review` builds them) put each
+  image's base85 lines into the prompt: on the 2026-12-05 branding review a 2,000-line chunk of
+  them was about 109,000 tokens against a 16,387-token context, and `--chunk` printed "full diff
+  coverage" while chunks were truncated. Each structurally recognised `GIT binary patch` block
+  (marker, `literal`/`delta` headers, base85 lines whose length matches their own length
+  character, empty-line terminators) is now replaced by one line,
+  `[ai-review] binary content not reviewed (N lines of patch data omitted)`; the file's header
+  lines and every byte after the last block are kept, including `/change-review`'s
+  `commit <sha>` separators. Recognition is structural only: nothing is decoded, sized or checked
+  for integrity. A limited set of malformed input is kept byte-for-byte, counted as malformed and
+  warned about once on stderr, with or without `--chunk`: a section whose marker or first block
+  does not parse (kept whole); a `GIT binary patch` marker anywhere else in a section; and, after
+  a recognised block (still replaced), a following line that is a block header, intact or
+  damaged in case, number or a single space. Detection is not exhaustive: data with no header, a
+  header indented further, an empty line before the damaged block, and damage further down are
+  kept but not counted, as they cannot be told reliably from text a packet appends after a
+  section. A packet with CRLF line endings is not recognised at all: its binary data is sent
+  unchanged, with the malformed warning. `Binary files ... differ` sections are kept and counted as binary
+  content unavailable for review. This runs after ignore filtering and before sanitising and the
+  `--max-lines` limit, with or without `--chunk`. With `--chunk`, which takes effect only when the
+  raw diff is over `--max-lines`, stderr now opens with
+  `prepared N chunk(s); configured line limit L (--chunk).`, even for a single chunk, and ends
+  with a summary of chunks
+  executed, prepared input truncated per chunk, and binary sections omitted, unavailable and
+  malformed (counts only, never paths; ignored files are not counted). The runner's truncation
+  hint no longer says `--chunk` reviews "the whole diff": `--chunk` splits only between files.
+  Things to expect: exit-code rules are unchanged, but a diff that was over `--max-lines` only
+  because of binary data is no longer truncated, so a run that exited `3` can now exit `0`;
+  `truncation.originalLines`/`keptLines` count the prepared diff (after ignore filtering and
+  binary omission), not the input; `chunking.reviewed` counts chunks executed, not coverage; no
+  JSON field was added, so binary omission is visible on stderr only. Still open: under `--chunk`
+  the merged JSON carries no `truncation`, so exit `3` cannot occur there.
+
 - **`--fail-fast` could stop on a finding the published report no longer contained, then exit 0.**
   The stop decision read raw agent severities; the exit code reads the orchestrator's output, which
   downgrades an uncorroborated High to Medium once a second agent has findings (for example when

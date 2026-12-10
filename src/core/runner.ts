@@ -26,6 +26,7 @@ import { runEvidenceChecks } from './evidenceVerifier.js'
 import { loadAgentContext, loadAgentContextSemantic } from './contextLoader.js'
 import type { ContextResult } from './contextLoader.js'
 import { loadIgnorePatterns, filterDiff } from './ignoreFilter.js'
+import { omitBinaryPatches, describeBinaryOmission } from './diffSplit.js'
 import { evaluatePolicy, extractChangedFiles } from './policyFilter.js'
 import { sanitizeDiff, sanitizeText } from './sanitizer.js'
 import { normalizeFilePath, stripDiffPrefix } from './filePath.js'
@@ -182,6 +183,21 @@ function buildAgents(config: ReviewConfig, provider: LLMProvider): BaseAgent[] {
     })
 }
 
+// Drops file sections matching .aiignore (under projectPath) or ignorePaths. One implementation
+// for preprocessDiff and runChunked: the chunked path must drop exactly what each chunk's own
+// preprocessDiff would, or its omission counts describe files that were never review input.
+// `ignorePaths` may be undefined only for test doubles that stand in for a SwarmRunner.
+export function applyIgnoreFilter(
+  diff: string,
+  projectPath: string | undefined,
+  ignorePaths: readonly string[] | undefined
+): string {
+  const extra = [...(ignorePaths ?? [])]
+  if (!projectPath && extra.length === 0) return diff
+  const patterns = loadIgnorePatterns(projectPath ?? '', extra)
+  return patterns.excludes.length > 0 ? filterDiff(diff, patterns) : diff
+}
+
 // Linear scale from baseTimeoutMs (diffLines <= 0) up to baseTimeoutMs * TIMEOUT_SCALE_CAP
 // (diffLines >= maxDiffLines) -- a diff at the truncation point needs meaningfully more time
 // than a small one, but a flat timeout gave every diff the same budget regardless of size.
@@ -262,20 +278,37 @@ export class SwarmRunner {
     this.testGen = new TestGenAgent(provider, config)
   }
 
-  // Handles ignore filtering, sanitization, and diff truncation.
+  // Read by runChunked, so the chunks it prepares and the omissions it reports exclude the same
+  // ignored files that preprocessDiff will drop from each chunk.
+  get ignorePaths(): readonly string[] {
+    return this.config.ignorePaths
+  }
+
+  // Handles ignore filtering, binary payload omission, sanitization, and diff truncation.
   // Returns the (possibly modified) input and sanitizer metadata.
-  private async preprocessDiff(input: ReviewInput): Promise<{
+  private async preprocessDiff(
+    input: ReviewInput,
+    binaryReported: boolean
+  ): Promise<{
     input: ReviewInput
     sanitizerMeta: SanitizerMetadata
     truncationMeta: TruncationMetadata
   }> {
     // Path exclusions — filter files matching .aiignore or config.ignorePaths
-    if (input.projectPath || this.config.ignorePaths.length > 0) {
-      const patterns = loadIgnorePatterns(input.projectPath ?? '', this.config.ignorePaths)
-      if (patterns.excludes.length > 0) {
-        input = { ...input, diff: filterDiff(input.diff, patterns) }
-      }
+    input = {
+      ...input,
+      diff: applyIgnoreFilter(input.diff, input.projectPath, this.config.ignorePaths),
     }
+
+    // Binary payloads -- before the size guard, so base85 lines no agent can read neither push
+    // text past --max-lines nor fill the model's context. Under --chunk (binaryReported), runChunked
+    // has already run this on the whole prepared diff and printed its counts once, so this pass
+    // replaces nothing and prints nothing: it would see a different picture -- a damaged block
+    // after an already-replaced span no longer follows a marker, while a section whose forward
+    // block never parsed would be warned about a second time.
+    const binary = omitBinaryPatches(input.diff)
+    input = { ...input, diff: binary.diff }
+    if (!binaryReported) for (const line of describeBinaryOmission(binary)) console.warn(line)
 
     // Prompt injection sanitization — strip LLM-manipulating patterns from added lines
     let sanitizerMeta: SanitizerMetadata
@@ -300,7 +333,13 @@ export class SwarmRunner {
       sanitizerMeta = { enabled: false, applied: false, redactedLines: 0, warnings: [] }
     }
 
-    // Diff size guard — truncate oversized diffs before sending to agents
+    // Diff size guard — truncate oversized diffs before sending to agents.
+    // originalLines/keptLines count the PREPARED diff (after ignore filtering and binary
+    // omission, headers and placeholders included), not the packet the caller passed in.
+    // Consequence for exit codes: their rules are unchanged (cli/index.ts), but a diff that was
+    // over --max-lines only because of binary payload lines is no longer truncated, so the same
+    // input that used to exit 3 can now exit 0. That is the intended outcome, not a regression:
+    // the omitted lines were never reviewable, and the stderr omission line says they were left out.
     const diffLines = input.diff.split('\n').length
     let truncationMeta: TruncationMetadata = {
       truncated: false,
@@ -310,18 +349,19 @@ export class SwarmRunner {
     if (diffLines > this.config.maxDiffLines) {
       const excludedLines = diffLines - this.config.maxDiffLines
       console.warn(
-        // WHY --chunk is recommended FIRST: it reviews the whole diff while keeping each pass at
-        // maxDiffLines, so prompt size per LLM call is unchanged. Raising --max-lines instead
-        // grows a single prompt, which on CPU-offloaded hardware is exactly what pushes agents
-        // past their timeout -- reported externally as agents timing out at 181s while the same
-        // run was also being silently truncated. Recommending the option that makes the other
-        // failure worse, without saying so, is what made this hint misleading.
+        // WHY --chunk is still named FIRST: it keeps each pass at maxDiffLines, so prompt size per
+        // LLM call is unchanged. Raising --max-lines instead grows a single prompt, which on
+        // CPU-offloaded hardware is exactly what pushes agents past their timeout -- reported
+        // externally as agents timing out at 181s while the same run was also being silently
+        // truncated. WHY it no longer promises "the whole diff": --chunk splits only between file
+        // sections, so one section longer than the limit is truncated with or without it, and this
+        // message also prints inside a --chunk run, where that advice was already taken.
         `[ai-review] Diff truncated: ${excludedLines} of ${diffLines} lines were excluded ` +
           `(kept the first ${this.config.maxDiffLines}, the --max-lines limit). Findings past ` +
-          `that point were never analyzed. Use --chunk to review the whole diff in ` +
-          `${Math.ceil(diffLines / this.config.maxDiffLines)} passes of the same size, or raise ` +
-          `--max-lines to review it in one larger pass (slower per agent, and more likely to hit ` +
-          `--timeout on CPU-bound hardware).`
+          `that point were never analyzed. --chunk splits a diff only between files, into passes ` +
+          `of up to --max-lines lines each; a single file section longer than that is still ` +
+          `truncated. Raising --max-lines reviews more in one larger pass (slower per agent, and ` +
+          `more likely to hit --timeout on CPU-bound hardware).`
       )
       input = {
         ...input,
@@ -572,7 +612,9 @@ export class SwarmRunner {
   async run(
     input: ReviewInput,
     onProgress?: (event: AgentProgressEvent) => void,
-    contextMode: 'none' | 'memory-bank' = 'none'
+    contextMode: 'none' | 'memory-bank' = 'none',
+    // Set only by runChunked, which reports binary omission for the whole diff itself.
+    opts: { binaryReported?: boolean } = {}
   ): Promise<ReviewResult> {
     const ping = await this.provider.ping()
     if (!ping.ok) throw new Error(ping.error ?? 'LLM provider not available')
@@ -588,7 +630,7 @@ export class SwarmRunner {
     }
 
     // Preprocess: ignore filtering, sanitization, truncation
-    const preprocessed = await this.preprocessDiff(input)
+    const preprocessed = await this.preprocessDiff(input, opts.binaryReported === true)
     input = preprocessed.input
     const sanitizerMeta = preprocessed.sanitizerMeta
     const truncationMeta = preprocessed.truncationMeta

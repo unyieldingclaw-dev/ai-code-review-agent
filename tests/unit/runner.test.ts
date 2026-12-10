@@ -93,6 +93,86 @@ describe('SwarmRunner', () => {
     warnSpy.mockRestore()
   })
 
+  describe('binary payload omission before the size guard', () => {
+    // 'z' declares 52 bytes, so 65 base85 characters: a structurally valid git payload line.
+    const binarySection = (dataLines: number) =>
+      'diff --git a/big.png b/big.png\nindex 1111111..2222222 100644\nGIT binary patch\n' +
+      `literal 9999\n${Array.from({ length: dataLines }, () => 'z' + '0'.repeat(65)).join('\n')}\n\n`
+    const textSection = (bodyLines: number) =>
+      'diff --git a/t.ts b/t.ts\n' +
+      Array.from({ length: bodyLines }, (_, i) => `+line ${i}`).join('\n')
+
+    it('counts truncation on the prepared input, placeholder and headers included', async () => {
+      const provider = makeProvider()
+      const runner = new SwarmRunner({ ...DEFAULT_CONFIG, maxDiffLines: 20 }, provider)
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      // Raw: 1,006 lines. Prepared: diff --git + index + placeholder (3) for the binary section,
+      // then diff --git + 30 body lines (31) for the text section = 34, counted with split('\n')
+      // as the size guard counts. 34 - 20 = 14 excluded -- the 1,000 omitted payload lines must
+      // not be counted as excluded, and must not hide the text truncation either.
+      const diff = binarySection(1000) + textSection(30)
+
+      const result = await runner.run({ diff })
+
+      expect(result.truncation).toEqual({ truncated: true, originalLines: 34, keptLines: 20 })
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('14 of 34 lines were excluded'))
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('payloads omitted from 1 section(s) (1003 lines of patch data)')
+      )
+      const prompts = vi.mocked(provider.chat).mock.calls.map((c) => JSON.stringify(c))
+      expect(prompts.some((p) => p.includes('binary content not reviewed (1003 lines'))).toBe(true)
+      expect(prompts.some((p) => p.includes('z' + '0'.repeat(65)))).toBe(false)
+      warnSpy.mockRestore()
+    })
+
+    it('gives a truncation hint that does not promise --chunk reviews the whole diff', async () => {
+      const runner = new SwarmRunner({ ...DEFAULT_CONFIG, maxDiffLines: 20 }, makeProvider())
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      await runner.run({ diff: textSection(30) })
+
+      const hint = warnSpy.mock.calls
+        .map((c) => String(c[0]))
+        .find((l) => l.includes('Diff truncated'))
+      expect(hint).toContain('--chunk splits a diff only between files')
+      expect(hint).toContain('a single file section longer than that is still truncated')
+      expect(hint).not.toMatch(/whole diff|full (diff )?coverage/i)
+      warnSpy.mockRestore()
+    })
+
+    // Exit-code rules are unchanged, but this input -- over the limit only because of binary
+    // payload lines -- used to be truncated (exit 3 on a clean run) and now is not (exit 0).
+    it('does not truncate a diff that only exceeded the limit because of binary payload lines', async () => {
+      const provider = makeProvider()
+      const runner = new SwarmRunner({ ...DEFAULT_CONFIG, maxDiffLines: 20 }, provider)
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      const result = await runner.run({ diff: binarySection(1000) + textSection(5) })
+
+      expect(result.truncation).toBeUndefined()
+      expect(warnSpy).not.toHaveBeenCalledWith(expect.stringContaining('Diff truncated'))
+      warnSpy.mockRestore()
+    })
+
+    it('reports unavailable and malformed binary sections on a non-chunked run', async () => {
+      const runner = new SwarmRunner(DEFAULT_CONFIG, makeProvider())
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const unavailable = 'diff --git a/u.png b/u.png\nBinary files a/u.png and b/u.png differ\n'
+      const malformed = 'diff --git a/m.png b/m.png\nGIT binary patch\nliteral 3\nnot base85\n\n'
+
+      await runner.run({ diff: unavailable + malformed })
+
+      const lines = warnSpy.mock.calls.map((c) => String(c[0]))
+      expect(lines).toContainEqual(
+        expect.stringContaining('Binary content unavailable for review: 1')
+      )
+      expect(lines).toContainEqual(
+        expect.stringMatching(/WARNING: 1 section\(s\) contain "GIT binary patch" data/)
+      )
+      warnSpy.mockRestore()
+    })
+  })
+
   it('does not include truncation metadata when the diff is within maxDiffLines', async () => {
     const provider = makeProvider()
     const runner = new SwarmRunner(DEFAULT_CONFIG, provider)

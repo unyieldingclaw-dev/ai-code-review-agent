@@ -1,5 +1,11 @@
 import { describe, it, expect, vi } from 'vitest'
+import { execFileSync } from 'child_process'
+import { createHash } from 'crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { runChunked, splitByFileBoundary } from '../../src/core/chunkRunner.js'
+import { omitBinaryPatches, describeBinaryOmission } from '../../src/core/diffSplit.js'
 import { SwarmRunner } from '../../src/core/runner.js'
 import { DEFAULT_CONFIG } from '../../src/core/config.js'
 import type { AgentName } from '../../src/core/schema.js'
@@ -812,4 +818,726 @@ describe('runChunked — a deterministic tool must not claim coverage it did not
     expect(Object.keys(merged.agentStatus ?? {})).toHaveLength(4)
     expect(merged.agentsPlanned).toBe(4)
   })
+})
+
+// ---------------------------------------------------------------------------------------------
+// Binary payload omission. BIN_SECTION is real `git diff --binary` output (two blocks, each
+// ending in an empty line), so a structural check that drifts from git's format fails here.
+// ---------------------------------------------------------------------------------------------
+const BIN_SECTION =
+  'diff --git a/img.png b/img.png\n' +
+  'index a6a3e7f..c9e924a 100644\n' +
+  'GIT binary patch\n' +
+  'literal 13\n' +
+  'UcmeAS@N?(olHy|E<X~q5021i|$N&HU\n' +
+  '\n' +
+  'literal 11\n' +
+  'ScmeAS@N?(olHy`uWC8#WNdc_@\n' +
+  '\n'
+const BIN_PREPARED =
+  'diff --git a/img.png b/img.png\n' +
+  'index a6a3e7f..c9e924a 100644\n' +
+  '[ai-review] binary content not reviewed (7 lines of patch data omitted)\n'
+const TEXT_A =
+  'diff --git a/a.ts b/a.ts\nindex 1111111..2222222 100644\n--- a/a.ts\n+++ b/a.ts\n' +
+  '@@ -1 +1,2 @@\n a\n+b\n'
+const TEXT_B =
+  'diff --git a/b.ts b/b.ts\nindex 3333333..4444444 100644\n--- a/b.ts\n+++ b/b.ts\n' +
+  '@@ -1 +1,2 @@\n x\n+y\n'
+// A large but structurally valid payload: 'z' declares 52 bytes, so 65 base85 characters.
+function bigBinarySection(path: string, dataLines: number): string {
+  const data = Array.from({ length: dataLines }, () => 'z' + '0'.repeat(65)).join('\n')
+  return (
+    `diff --git a/${path} b/${path}\nindex 1111111..2222222 100644\n` +
+    `GIT binary patch\nliteral 9999\n${data}\n\n`
+  )
+}
+const BASE85_DATA_LINE = /^[A-Za-z][0-9A-Za-z!#$%&()*+\-;<=>?@^_`{|}~]{20,}$/m
+const warnLines = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((c) => String(c[0]))
+
+describe('omitBinaryPatches — recognised payloads', () => {
+  it('replaces a payload with one placeholder, keeps headers, leaves text byte-identical', () => {
+    const r = omitBinaryPatches(TEXT_A + BIN_SECTION + TEXT_B)
+
+    expect(r.diff).toBe(TEXT_A + BIN_PREPARED + TEXT_B)
+    expect(r).toMatchObject({ omittedSections: 1, omittedLines: 7, unavailableSections: 0 })
+    expect(r.malformedSections).toBe(0)
+  })
+
+  it('accepts a forward block with no reverse block', () => {
+    const forwardOnly = BIN_SECTION.replace('literal 11\nScmeAS@N?(olHy`uWC8#WNdc_@\n\n', '')
+
+    const r = omitBinaryPatches(forwardOnly)
+
+    expect(r.diff).toContain('(4 lines of patch data omitted)')
+    expect(r.omittedLines).toBe(4)
+  })
+
+  it('accepts a delta block', () => {
+    expect(omitBinaryPatches(BIN_SECTION.replace('literal 11', 'delta 11')).omittedSections).toBe(1)
+  })
+
+  it('replaces each repeated section on its own and counts every occurrence', () => {
+    const r = omitBinaryPatches([TEXT_A, BIN_SECTION, TEXT_A, BIN_SECTION].join(''))
+
+    expect(r.diff).toBe([TEXT_A, BIN_PREPARED, TEXT_A, BIN_PREPARED].join(''))
+    expect(r.omittedSections).toBe(2)
+    expect(r.omittedLines).toBe(14)
+  })
+
+  it('is idempotent: a second pass changes nothing and finds nothing to omit', () => {
+    const once = omitBinaryPatches(TEXT_A + BIN_SECTION + TEXT_B)
+    const twice = omitBinaryPatches(once.diff)
+
+    expect(twice.diff).toBe(once.diff)
+    expect(twice).toMatchObject({
+      omittedSections: 0,
+      unavailableSections: 0,
+      malformedSections: 0,
+    })
+  })
+
+  it('keeps a final section without a trailing newline byte-identical', () => {
+    const last = 'diff --git a/c.ts b/c.ts\n@@ -1 +1 @@\n-p\n+q'
+
+    expect(omitBinaryPatches(TEXT_A + last).diff).toBe(TEXT_A + last)
+  })
+})
+
+describe('omitBinaryPatches — ordinary text is preserved with no warning', () => {
+  it('never inspects a preamble before the first diff --git, even one holding the marker', () => {
+    const preamble = 'From abc\nSubject: x\n\nGIT binary patch\nliteral 3\n\n'
+    const r = omitBinaryPatches(preamble + TEXT_A)
+
+    expect(r.diff).toBe(preamble + TEXT_A)
+    expect(r).toMatchObject({ omittedSections: 0, unavailableSections: 0, malformedSections: 0 })
+    expect(describeBinaryOmission(r)).toEqual([])
+  })
+
+  it('treats +GIT binary patch inside a text hunk as content, not a marker', () => {
+    const text =
+      'diff --git a/n.md b/n.md\n--- a/n.md\n+++ b/n.md\n@@ -0,0 +1,3 @@\n' +
+      '+GIT binary patch\n+literal 13\n+UcmeAS@N?(olHy|E<X~q5021i|$N&HU\n'
+    const r = omitBinaryPatches(text)
+
+    expect(r.diff).toBe(text)
+    expect(r).toMatchObject({ omittedSections: 0, unavailableSections: 0, malformedSections: 0 })
+    expect(describeBinaryOmission(r)).toEqual([])
+  })
+})
+
+describe('omitBinaryPatches — Binary files ... differ', () => {
+  it('keeps the section intact and counts it as unavailable, without a warning', () => {
+    const section =
+      'diff --git a/old.png b/new.png\nindex a6a3e7f..c9e924a 100644\n' +
+      'Binary files a/old.png and b/new.png differ\n'
+    const r = omitBinaryPatches(TEXT_A + section)
+
+    expect(r.diff).toBe(TEXT_A + section)
+    expect(r).toMatchObject({ omittedSections: 0, unavailableSections: 1, malformedSections: 0 })
+    const lines = describeBinaryOmission(r)
+    expect(lines).toEqual([expect.stringContaining('Binary content unavailable for review: 1')])
+    expect(lines.join('\n')).not.toMatch(/WARNING/)
+  })
+
+  it('keeps and warns about an unprefixed marker after the "Binary files" line', () => {
+    const section =
+      'diff --git a/u.png b/u.png\nBinary files a/u.png and b/u.png differ\n' +
+      'GIT binary patch\nliteral 13\nUcmeAS@N?(olHy|E<X~q5021i|$N&HU\n\n'
+    const r = omitBinaryPatches(TEXT_A + section)
+
+    expect(r.diff).toBe(TEXT_A + section)
+    expect(r).toMatchObject({ omittedSections: 0, unavailableSections: 1, malformedSections: 1 })
+    expect(describeBinaryOmission(r)).toContainEqual(expect.stringMatching(/WARNING: 1 section/))
+  })
+})
+
+describe('omitBinaryPatches — malformed binary sections are kept whole and warned', () => {
+  const head = 'diff --git a/m.png b/m.png\nindex 1111111..2222222 100644\nGIT binary patch\n'
+  const goodLine = 'UcmeAS@N?(olHy|E<X~q5021i|$N&HU'
+  const cases: Array<[string, string]> = [
+    ['marker with no block', head + 'not a block\n'],
+    ['non-numeric block header', head + `literal x\n${goodLine}\n\n`],
+    ['block header with no data line', head + 'literal 0\n\n'],
+    ['character outside the base85 alphabet', head + `literal 13\n${goodLine.slice(0, -1)}"\n\n`],
+    [
+      'data line shorter than its declared length',
+      head + `literal 13\n${goodLine.slice(0, -1)}\n\n`,
+    ],
+    ['invalid length character', head + `literal 13\n0${goodLine.slice(1)}\n\n`],
+    ['block not terminated by an empty line', head + `literal 13\n${goodLine}\n`],
+    ['block size with a leading zero', head + `literal 013\n${goodLine}\n\n`],
+    ['CRLF line endings', BIN_SECTION.replace(/\n/g, '\r\n')],
+    [
+      'unprefixed marker after a text hunk',
+      'diff --git a/w.ts b/w.ts\n--- a/w.ts\n+++ b/w.ts\n@@ -1 +1 @@\n-a\n+b\nGIT binary patch\n',
+    ],
+    // The damaged headers that are detected after a recognised block, here in the forward
+    // position: the whole section is kept and warned about.
+    ['forward header with no size (`literal`)', head + `literal\n${goodLine}\n\n`],
+    ['capitalised forward header (`Literal 13`)', head + `Literal 13\n${goodLine}\n\n`],
+    ['forward header with no space (`literal13`)', head + `literal13\n${goodLine}\n\n`],
+    ['indented forward header (` literal 13`)', head + ` literal 13\n${goodLine}\n\n`],
+    ['upper-case forward header (`LITERAL 13`)', head + `LITERAL 13\n${goodLine}\n\n`],
+  ]
+
+  it.each(cases)('%s', (_name, section) => {
+    const r = omitBinaryPatches(TEXT_A + section + TEXT_B)
+
+    expect(r.diff).toBe(TEXT_A + section + TEXT_B)
+    expect(r).toMatchObject({ omittedSections: 0, omittedLines: 0, malformedSections: 1 })
+    expect(describeBinaryOmission(r)).toEqual([
+      expect.stringMatching(
+        /^\[ai-review\] WARNING: 1 section\(s\) contain "GIT binary patch" data/
+      ),
+    ])
+  })
+})
+
+// Amended R3: only the recognised block span is replaced; every byte after it is kept. These pin
+// both directions -- trailing lines are never dropped (the concealment risk of a looser check), and
+// trailing lines no longer stop the span from being replaced (the C1 failure on real packets).
+describe('omitBinaryPatches — bytes after the recognised span are preserved', () => {
+  const head = 'diff --git a/m.png b/m.png\nindex 1111111..2222222 100644\n'
+  const forward = 'GIT binary patch\nliteral 13\nUcmeAS@N?(olHy|E<X~q5021i|$N&HU\n\n'
+  const placeholder = (n: number) =>
+    `[ai-review] binary content not reviewed (${n} lines of patch data omitted)\n`
+
+  it('keeps the /change-review commit separator that follows the last block', () => {
+    const separator = '\ncommit 88a65cbde603224d41eadb4fc0fd158b03486e81\n'
+    const r = omitBinaryPatches(TEXT_A + BIN_SECTION + separator + TEXT_B)
+
+    expect(r.diff).toBe(TEXT_A + BIN_PREPARED + separator + TEXT_B)
+    expect(r).toMatchObject({ omittedSections: 1, omittedLines: 7, malformedSections: 0 })
+  })
+
+  it('keeps junk after a forward and reverse block, without dropping or counting it as binary', () => {
+    const r = omitBinaryPatches(BIN_SECTION + 'junk\n')
+
+    expect(r.diff).toBe(BIN_PREPARED + 'junk\n')
+    expect(r).toMatchObject({ omittedSections: 1, omittedLines: 7, malformedSections: 0 })
+  })
+
+  // A damaged block with a header after a recognised forward block must be reported, not just
+  // kept.
+  const reverseData = 'ScmeAS@N?(olHy`uWC8#WNdc_@\n\n'
+  const damagedReverses: Array<[string, string]> = [
+    ['a reverse data line of the wrong length', 'literal 11\nScmeAS\n\n'],
+    ['a reverse block cut off before its empty line', 'literal 11\nScmeAS@N?(olHy`uWC8#WNdc_@\n'],
+    ['a header with no size (`literal`)', 'literal\n' + reverseData],
+    ['a capitalised header (`Literal 11`)', 'Literal 11\n' + reverseData],
+    ['a header with no space (`literal11`)', 'literal11\n' + reverseData],
+    ['an indented header (` literal 11`)', ' literal 11\n' + reverseData],
+    ['an upper-case header (`LITERAL 11`)', 'LITERAL 11\n' + reverseData],
+    ['a CRLF header (`literal 11\\r`)', 'literal 11\r\n' + reverseData],
+  ]
+  it.each(damagedReverses)(
+    'omits the forward block, keeps %s byte-for-byte, and reports it',
+    (_name, damaged) => {
+      const r = omitBinaryPatches(head + forward + damaged + TEXT_B)
+
+      expect(r.diff).toBe(head + placeholder(4) + damaged + TEXT_B)
+      expect(r).toMatchObject({ omittedSections: 1, omittedLines: 4, malformedSections: 1 })
+      expect(describeBinaryOmission(r)).toContainEqual(
+        expect.stringMatching(
+          /^\[ai-review\] WARNING: 1 section\(s\) contain "GIT binary patch" data/
+        )
+      )
+    }
+  )
+
+  it('keeps and reports a third block after a recognised forward and reverse block', () => {
+    const third = 'literal 11\n' + reverseData
+    const r = omitBinaryPatches(head + forward + 'literal 11\n' + reverseData + third + TEXT_B)
+
+    expect(r.diff).toBe(head + placeholder(7) + third + TEXT_B)
+    expect(r).toMatchObject({ omittedSections: 1, omittedLines: 7, malformedSections: 1 })
+  })
+
+  // Legitimate text after the span -- what a /change-review packet appends, or a line that only
+  // resembles a block -- is kept and never counted or warned about.
+  const legitimateTrailing: Array<[string, string]> = [
+    ['the /change-review commit separator', '\ncommit 88a65cbde603224d41eadb4fc0fd158b03486e81\n'],
+    ['the separator without its empty line', 'commit 88a65cbde603224d41eadb4fc0fd158b03486e81\n'],
+    ['text that starts with a block keyword', 'delta of the change is small\n'],
+    ['a lone word that starts with a keyword', 'literally\n'],
+    ['a capitalised keyword followed by prose', 'Literal translation follows\n'],
+    ['a word that is base85-shaped by length alone', 'Bugfix\n'],
+    ['a short word with a symbol and digit (`Dump-1`)', 'Dump-1\n'],
+    ['a short word with a symbol and digits (`Hotfix-2024`)', 'Hotfix-2024\n'],
+    ['a sentence', 'See the README for details.\n'],
+  ]
+  it.each(legitimateTrailing)(
+    'keeps %s after the span without counting or warning',
+    (_name, text) => {
+      for (const blocks of [forward, forward + 'literal 11\n' + reverseData]) {
+        const r = omitBinaryPatches(head + blocks + text + TEXT_B)
+
+        expect(r.diff).toBe(head + placeholder(blocks === forward ? 4 : 7) + text + TEXT_B)
+        expect(r.malformedSections).toBe(0)
+        expect(describeBinaryOmission(r).join('\n')).not.toMatch(/WARNING/)
+      }
+    }
+  )
+
+  // Documented detection limits, pinned so a change to them is deliberate: base85 data with no
+  // header can have the shape of ordinary text (`Dump-1` above has the exact shape of a data
+  // line), so it is kept byte-for-byte but not counted.
+  it('keeps, without counting, base85 data with no block header after the span', () => {
+    const r = omitBinaryPatches(head + forward + reverseData + TEXT_B)
+
+    expect(r.diff).toBe(head + placeholder(4) + reverseData + TEXT_B)
+    expect(r.malformedSections).toBe(0)
+  })
+
+  // Damage that leaves the line after the span empty cannot be told from the separator's empty
+  // line, so it is kept byte-for-byte but not counted either.
+  it('keeps, without counting, a reverse block separated from the span by an empty line', () => {
+    const gapped = '\nliteral 11\n' + reverseData
+    const r = omitBinaryPatches(head + forward + gapped + TEXT_B)
+
+    expect(r.diff).toBe(head + placeholder(4) + gapped + TEXT_B)
+    expect(r.malformedSections).toBe(0)
+  })
+
+  it('keeps a second, unrecognised marker after the span and flags it as malformed', () => {
+    const r = omitBinaryPatches(head + forward + 'GIT binary patch\nliteral x\n\n')
+
+    expect(r.diff).toBe(head + placeholder(4) + 'GIT binary patch\nliteral x\n\n')
+    expect(r).toMatchObject({ omittedSections: 1, malformedSections: 1 })
+    expect(omitBinaryPatches(r.diff).diff).toBe(r.diff) // still idempotent
+  })
+})
+
+describe('describeBinaryOmission', () => {
+  it('reports counts only, never a file path', () => {
+    const named = BIN_SECTION.replace(/img\.png/g, 'customer-acme-secret.png')
+    const unavailable =
+      'diff --git a/q-secret.png b/q-secret.png\n' +
+      'Binary files a/q-secret.png and b/q-secret.png differ\n'
+
+    const lines = describeBinaryOmission(omitBinaryPatches(named + unavailable))
+
+    expect(lines).toHaveLength(2)
+    expect(lines.join('\n')).not.toMatch(/secret/)
+  })
+
+  it('prints nothing for a text-only diff', () => {
+    expect(describeBinaryOmission(omitBinaryPatches(TEXT_A + TEXT_B))).toEqual([])
+  })
+})
+
+describe('runChunked — preparation and stderr coverage messages (stub runner)', () => {
+  it('opens with the prepared count and configured limit, and never claims full coverage', async () => {
+    const runner = { run: vi.fn().mockResolvedValue(makeResult()) } as unknown as SwarmRunner
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await runChunked(runner, { diff: makeMultiFileDiff(3) }, 2000, 15)
+
+    const lines = warnLines(warnSpy)
+    expect(lines[0]).toBe('[ai-review] prepared 3 chunk(s); configured line limit 2000 (--chunk).')
+    expect(lines.join('\n')).not.toMatch(/full (diff )?coverage/i)
+    warnSpy.mockRestore()
+  })
+
+  it('omits binary payloads before the split, so an image is not its own oversized chunk', async () => {
+    const runMock = vi.fn().mockResolvedValue(makeResult())
+    const runner = { run: runMock } as unknown as SwarmRunner
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const diff = TEXT_A + bigBinarySection('big.png', 3000) + TEXT_B
+
+    await runChunked(runner, { diff }, 2000, 15)
+
+    expect(runMock).toHaveBeenCalledTimes(1)
+    const sent = (runMock.mock.calls[0]![0] as { diff: string }).diff
+    expect(sent).toBe(
+      TEXT_A +
+        'diff --git a/big.png b/big.png\nindex 1111111..2222222 100644\n' +
+        '[ai-review] binary content not reviewed (3003 lines of patch data omitted)\n' +
+        TEXT_B
+    )
+    expect(sent).not.toMatch(BASE85_DATA_LINE)
+    warnSpy.mockRestore()
+  })
+
+  it('reports omissions, per-chunk truncation and execution counts after the run', async () => {
+    // Three prepared chunks: a.ts (oversized), the binary + unavailable sections together, b.ts.
+    const runMock = vi
+      .fn()
+      .mockResolvedValue(makeResult())
+      .mockResolvedValueOnce(
+        makeResult({ truncation: { truncated: true, originalLines: 2501, keptLines: 2000 } })
+      )
+    const runner = { run: runMock } as unknown as SwarmRunner
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const unavailable = 'diff --git a/u.png b/u.png\nBinary files a/u.png and b/u.png differ\n'
+    const diff =
+      makeFileDiff('a.ts', 2500) + '\n' + BIN_SECTION + unavailable + makeFileDiff('b.ts', 2500)
+
+    const merged = await runChunked(runner, { diff }, 2000, 15)
+
+    expect(warnLines(warnSpy)[0]).toBe(
+      '[ai-review] prepared 3 chunk(s); configured line limit 2000 (--chunk).'
+    )
+    expect(warnLines(warnSpy).at(-1)).toBe(
+      '[ai-review] --chunk summary: executed 3 of 3 prepared chunk(s); prepared input truncated ' +
+        'in 1 chunk(s) (501 prepared lines excluded); binary payloads omitted from 1 section(s) ' +
+        '(7 lines); binary content unavailable in 1 section(s); malformed binary sections left ' +
+        'unchanged: 0.'
+    )
+    // The JSON boundary is unchanged: still no `truncation` under --chunk, and `chunking` still
+    // counts executed chunks.
+    expect(merged.truncation).toBeUndefined()
+    expect(merged.chunking).toEqual({ total: 3, reviewed: 3 })
+    warnSpy.mockRestore()
+  })
+
+  it('counts executed chunks, not prepared ones, when the loop stops early', async () => {
+    const runMock = vi
+      .fn()
+      .mockResolvedValueOnce(makeResult({ earlyExit: { stoppedAt: 'security' } }))
+    const runner = { run: runMock } as unknown as SwarmRunner
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await runChunked(runner, { diff: makeMultiFileDiff(3) }, 2000, 15)
+
+    expect(warnLines(warnSpy).at(-1)).toMatch(/executed 1 of 3 prepared chunk\(s\)/)
+    warnSpy.mockRestore()
+  })
+
+  it('reports a non-zero malformed count in the summary', async () => {
+    const runner = { run: vi.fn().mockResolvedValue(makeResult()) } as unknown as SwarmRunner
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const malformed = 'diff --git a/m.png b/m.png\nGIT binary patch\nliteral 3\nnot base85\n\n'
+
+    await runChunked(runner, { diff: TEXT_A + malformed }, 2000, 15)
+
+    expect(warnLines(warnSpy).at(-1)).toMatch(/malformed binary sections left unchanged: 1\.$/)
+    warnSpy.mockRestore()
+  })
+})
+
+describe('runChunked — omission counts exclude ignored files (real SwarmRunner)', () => {
+  it('neither prepares nor counts a binary section in an ignored path', async () => {
+    const provider: LLMProvider = {
+      chat: vi.fn().mockResolvedValue('[]'),
+      ping: vi.fn().mockResolvedValue({ ok: true }),
+    }
+    const runner = new SwarmRunner(
+      {
+        ...DEFAULT_CONFIG,
+        agents: ['security'] as AgentName[],
+        maxDiffLines: 2000,
+        ignorePaths: ['ignored.png'],
+      },
+      provider
+    )
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const ignored = BIN_SECTION.replace(/img\.png/g, 'ignored.png')
+    const unavailableIgnored =
+      'diff --git a/ignored.png b/ignored.png\n' +
+      'Binary files a/ignored.png and b/ignored.png differ\n'
+
+    await runChunked(
+      runner,
+      { diff: TEXT_A + ignored + BIN_SECTION + unavailableIgnored },
+      2000,
+      15
+    )
+
+    const lines = warnLines(warnSpy)
+    expect(lines.at(-1)).toMatch(/binary payloads omitted from 1 section\(s\) \(7 lines\)/)
+    expect(lines.at(-1)).toMatch(/binary content unavailable in 0 section\(s\)/)
+    const prompts = vi.mocked(provider.chat).mock.calls.map((c) => JSON.stringify(c))
+    expect(prompts.some((p) => p.includes('ignored.png'))).toBe(false)
+    warnSpy.mockRestore()
+  })
+
+  it('applies the project .aiignore the same way, before counting', async () => {
+    const projectPath = mkdtempSync(join(tmpdir(), 'acr-aiignore-'))
+    try {
+      writeFileSync(join(projectPath, '.aiignore'), '# test\nvendor-art/\n')
+      const provider: LLMProvider = {
+        chat: vi.fn().mockResolvedValue('[]'),
+        ping: vi.fn().mockResolvedValue({ ok: true }),
+      }
+      const runner = new SwarmRunner(
+        { ...DEFAULT_CONFIG, agents: ['correctness'] as AgentName[], maxDiffLines: 2000 },
+        provider
+      )
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const ignored = BIN_SECTION.replace(/img\.png/g, 'vendor-art/logo.png')
+
+      await runChunked(runner, { diff: TEXT_A + ignored + BIN_SECTION, projectPath }, 2000, 15)
+
+      const lines = warnLines(warnSpy)
+      warnSpy.mockRestore()
+      expect(lines.at(-1)).toMatch(/binary payloads omitted from 1 section\(s\) \(7 lines\)/)
+      const prompts = vi.mocked(provider.chat).mock.calls.map((c) => JSON.stringify(c))
+      expect(prompts.length).toBeGreaterThan(0)
+      expect(prompts.some((p) => p.includes('vendor-art/logo.png'))).toBe(false)
+      expect(prompts.some((p) => p.includes('img.png'))).toBe(true)
+    } finally {
+      rmSync(projectPath, { recursive: true, force: true })
+    }
+  })
+})
+
+// The stub-runner tests above prove preparation and messaging only. This runs the REAL
+// preprocessDiff, so the truncation reported is the runner's own, measured on the prepared chunk.
+describe('runChunked through a real SwarmRunner — binary removal does not conceal truncation', () => {
+  it('still truncates an oversized text section that shares the run with omitted binary', async () => {
+    const provider: LLMProvider = {
+      chat: vi.fn().mockResolvedValue('[]'),
+      ping: vi.fn().mockResolvedValue({ ok: true }),
+    }
+    const maxDiffLines = 20
+    const runner = new SwarmRunner(
+      { ...DEFAULT_CONFIG, agents: ['security'] as AgentName[], maxDiffLines },
+      provider
+    )
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    // Prepared: the 503-line payload becomes one placeholder, so the binary section is a small
+    // chunk of its own; the text section (diff --git + 34 body lines) is a second chunk of 35
+    // prepared lines -- its header counted, as the runner counts it -- and 35 - 20 = 15 are cut.
+    // (The placeholder inside a truncated count is covered in runner.test.ts, since the split
+    // never packs a section into a chunk that is already over the limit.)
+    const diff = bigBinarySection('big.png', 500) + makeFileDiff('t.ts', 34)
+
+    const merged = await runChunked(runner, { diff }, maxDiffLines, 15)
+
+    const lines = warnLines(warnSpy)
+    expect(lines[0]).toBe('[ai-review] prepared 2 chunk(s); configured line limit 20 (--chunk).')
+    expect(lines).toContainEqual(expect.stringContaining('Diff truncated: 15 of 35 lines'))
+    expect(lines.at(-1)).toMatch(/executed 2 of 2 prepared chunk\(s\)/)
+    expect(lines.at(-1)).toMatch(
+      /prepared input truncated in 1 chunk\(s\) \(15 prepared lines excluded\)/
+    )
+    // The runner's own truncation hint prints inside a --chunk run too; it must not claim
+    // that --chunk reviews the whole diff (the split never divides a file section).
+    expect(lines.join('\n')).not.toMatch(/whole diff|full (diff )?coverage/i)
+    expect(lines.at(-1)).toMatch(/binary payloads omitted from 1 section\(s\) \(503 lines\)/)
+    expect(merged.truncation).toBeUndefined()
+    const prompts = vi.mocked(provider.chat).mock.calls.map((c) => JSON.stringify(c))
+    expect(prompts.some((p) => p.includes('binary content not reviewed'))).toBe(true)
+    warnSpy.mockRestore()
+  })
+})
+
+// ---------------------------------------------------------------------------------------------
+// Packets built the way /change-review builds them (.claude/commands/change-review.md:113-118):
+// the net patch, then `\ncommit <sha>\n` and that commit's own patch. The separator lands inside
+// the last section before the next `diff --git`, after its binary blocks -- the case that left
+// logo-original.png's base85 in the model input before R3 was amended (review C1).
+// ---------------------------------------------------------------------------------------------
+const PAYLOAD_LINE = /^[A-Za-z][0-9A-Za-z!#$%&()*+\-;<=>?@^_`{|}~]{4,}$/
+const promptLines = (chat: LLMProvider['chat']) =>
+  vi
+    .mocked(chat)
+    .mock.calls.flatMap(([messages]) => messages.flatMap((m) => String(m.content).split('\n')))
+
+async function runPacketThroughRealRunner(packet: string, maxDiffLines = 2000) {
+  const provider: LLMProvider = {
+    chat: vi.fn().mockResolvedValue('[]'),
+    ping: vi.fn().mockResolvedValue({ ok: true }),
+  }
+  // correctness, not security: the default agentPolicy hides **/*.md from security, and these
+  // packets' text is Markdown, so security's prompts would not carry the text being checked.
+  const runner = new SwarmRunner(
+    { ...DEFAULT_CONFIG, agents: ['correctness'] as AgentName[], maxDiffLines },
+    provider
+  )
+  const runSpy = vi.spyOn(runner, 'run')
+  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  await runChunked(runner, { diff: packet }, maxDiffLines, 15)
+  const sent = runSpy.mock.calls.map(([input]) => input.diff).join('')
+  const warnings = warnLines(warnSpy)
+  warnSpy.mockRestore()
+  const prompt = promptLines(provider.chat)
+  // Guard against a vacuous pass: "no payload line in the prompts" means nothing if no prompt
+  // was ever sent.
+  expect(vi.mocked(provider.chat).mock.calls.length).toBeGreaterThan(0)
+  return { sent, warnings, prompt }
+}
+
+describe('runChunked — /change-review packets (real SwarmRunner, stub model)', () => {
+  it('keeps every recognised payload out of model input and the separator and text in it', async () => {
+    const sha = '88a65cbde603224d41eadb4fc0fd158b03486e81'
+    const net = TEXT_A + BIN_SECTION
+    const packet = net + `\ncommit ${sha}\n` + net
+
+    const { sent, warnings, prompt } = await runPacketThroughRealRunner(packet)
+
+    expect(sent).toBe(TEXT_A + BIN_PREPARED + `\ncommit ${sha}\n` + TEXT_A + BIN_PREPARED)
+    expect(prompt).not.toContain('UcmeAS@N?(olHy|E<X~q5021i|$N&HU')
+    expect(prompt).not.toContain('ScmeAS@N?(olHy`uWC8#WNdc_@')
+    expect(prompt).toContain(`commit ${sha}`)
+    expect(prompt).toContain('+b')
+    expect(warnings.at(-1)).toMatch(/binary payloads omitted from 2 section\(s\) \(14 lines\)/)
+    expect(warnings.at(-1)).toMatch(/malformed binary sections left unchanged: 0\.$/)
+  })
+
+  it('reports, and keeps visible, a damaged reverse block that follows a recognised one', async () => {
+    const damaged = 'literal 11\nScmeAS@N?(olHy`uWC8#WNdc_\n\n' // one character short
+    const forwardOnly = BIN_SECTION.replace('literal 11\nScmeAS@N?(olHy`uWC8#WNdc_@\n\n', '')
+    const packet = TEXT_A + forwardOnly + damaged + TEXT_B
+
+    const { warnings, prompt } = await runPacketThroughRealRunner(packet)
+
+    expect(prompt).not.toContain('UcmeAS@N?(olHy|E<X~q5021i|$N&HU') // forward block omitted
+    expect(prompt).toContain('ScmeAS@N?(olHy`uWC8#WNdc_') // damaged data kept, not hidden
+    expect(warnings.filter((l) => l.includes('WARNING'))).toEqual([
+      expect.stringMatching(
+        /^\[ai-review\] WARNING: 1 section\(s\) contain "GIT binary patch" data/
+      ),
+    ])
+    expect(warnings.at(-1)).toMatch(/binary payloads omitted from 1 section\(s\) \(4 lines\)/)
+    expect(warnings.at(-1)).toMatch(/malformed binary sections left unchanged: 1\.$/)
+  })
+
+  // The complete stderr of a chunked run, pinned line for line: each binary count appears once
+  // however the split distributes the sections -- the WARNING before the run, the omitted,
+  // unavailable and malformed counts in the summary after it. The per-chunk pass would re-warn a
+  // section whose forward block never parsed and could not see a damaged block after an
+  // already-replaced span.
+  it('prints each binary count once across chunks (complete stderr)', async () => {
+    const damagedReverse = BIN_SECTION.replace('literal 11', 'Literal 11')
+    const forwardMalformed =
+      'diff --git a/m.png b/m.png\nGIT binary patch\nliteral 3\nnot base85\n\n'
+    const unavailable = 'diff --git a/u.png b/u.png\nBinary files a/u.png and b/u.png differ\n'
+    const packet = [TEXT_A, damagedReverse, TEXT_B, forwardMalformed, TEXT_A, unavailable].join('')
+
+    // console.warn is captured by the helper; the runner's other stderr routes must stay silent
+    // for the captured lines to be the whole of stderr.
+    const errorSpy = vi.spyOn(console, 'error')
+    const writeSpy = vi.spyOn(process.stderr, 'write')
+    const { warnings } = await runPacketThroughRealRunner(packet, 8)
+    const otherStderr = [...errorSpy.mock.calls, ...writeSpy.mock.calls]
+    errorSpy.mockRestore()
+    writeSpy.mockRestore()
+
+    expect(otherStderr).toEqual([])
+    expect(warnings).toEqual([
+      '[ai-review] prepared 6 chunk(s); configured line limit 8 (--chunk).',
+      '[ai-review] WARNING: 2 section(s) contain "GIT binary patch" data that did not match ' +
+        "git's binary patch structure; that data was left unchanged and sent to review as-is.",
+      '[ai-review] chunk 1/6 (8 lines)',
+      '[ai-review] chunk 2/6 (7 lines)',
+      '[ai-review] chunk 3/6 (8 lines)',
+      '[ai-review] chunk 4/6 (6 lines)',
+      '[ai-review] chunk 5/6 (8 lines)',
+      '[ai-review] chunk 6/6 (3 lines)',
+      '[ai-review] --chunk summary: executed 6 of 6 prepared chunk(s); prepared input truncated ' +
+        'in 0 chunk(s) (0 prepared lines excluded); binary payloads omitted from 1 section(s) ' +
+        '(4 lines); binary content unavailable in 1 section(s); malformed binary sections left ' +
+        'unchanged: 2.',
+    ])
+  })
+
+  // The exact packet from the 2026-12-05 branding review (sha256 4df69ae5...), rebuilt from
+  // history: #122's product patch, the /change-review separator, the same patch again. It needs
+  // commits 8efda79 and 5c50601, so it is skipped -- saying so -- when they are absent, as in a
+  // shallow clone such as CI's default checkout; the synthetic case above covers the same shape
+  // there. A git execution error fails the test instead of skipping it.
+  //
+  // What the rebuild controls, and no more: global and system config are ignored, config injected
+  // through GIT_CONFIG_PARAMETERS / GIT_CONFIG_COUNT is dropped, and the command line pins the diff
+  // options below, an empty order file (a diff.orderFile reorders the sections) and zlib level 1.
+  // core.loosecompression sets the level of this deflate and, once set, takes precedence over
+  // core.compression, so the core.compression pin is redundant beside it; both are pinned so
+  // neither can come from repository config. Level 1 is the level that reproduces EXACT_SHA256.
+  // The pins are not exercised by this suite (no repository config sets them);
+  // they matter only on a machine that does. GIT_DIR-family variables and repository-local config
+  // are inherited, and git's own version is not pinned, so anything not covered here could still
+  // change the bytes -- the hash check then fails, it does not skip.
+  const EXACT_SHA256 = '4df69ae5c3111d0d69b50dfce37ae8452dc0187cc93aebb6b43d5a5e524c5ec2'
+  // `rev-parse --verify --quiet` exits 1, silently, only for a revision that does not resolve;
+  // any other failure (git missing, not a repository) is kept and rethrown inside the test.
+  const history = (() => {
+    try {
+      for (const rev of ['8efda79^{commit}', '5c50601^{commit}']) {
+        execFileSync('git', ['rev-parse', '--verify', '--quiet', rev], { stdio: 'ignore' })
+      }
+      return 'present'
+    } catch (e) {
+      return (e as { status?: unknown }).status === 1 ? 'absent' : e
+    }
+  })()
+  // Empty files, not os.devNull: Git for Windows cannot open \\.\nul as a config file.
+  const rebuildExactPacket = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acr-gitcfg-'))
+    try {
+      const emptyConfig = join(dir, 'gitconfig')
+      const emptyOrder = join(dir, 'orderfile')
+      writeFileSync(emptyConfig, '')
+      writeFileSync(emptyOrder, '')
+      const env = { ...process.env, GIT_CONFIG_GLOBAL: emptyConfig, GIT_CONFIG_NOSYSTEM: '1' }
+      delete env.GIT_CONFIG_PARAMETERS
+      delete env.GIT_CONFIG_COUNT
+      const git = (args: string[]) =>
+        execFileSync('git', args, { encoding: 'utf8', env, maxBuffer: 64 * 1024 * 1024 })
+      const patch = git([
+        '-c',
+        'diff.relative=false',
+        '-c',
+        'core.quotePath=true',
+        '-c',
+        'diff.suppressBlankEmpty=false',
+        '-c',
+        'core.compression=1',
+        '-c',
+        'core.loosecompression=1',
+        'diff',
+        `-O${emptyOrder}`,
+        '--no-ext-diff',
+        '--no-textconv',
+        '--no-color',
+        '--no-renames',
+        '--diff-algorithm=myers',
+        '--indent-heuristic',
+        '--unified=3',
+        '--inter-hunk-context=0',
+        '--src-prefix=a/',
+        '--dst-prefix=b/',
+        '--binary',
+        '--full-index',
+        '8efda79',
+        '5c50601',
+        '--',
+        'README.md',
+        'assets',
+      ])
+      return patch + '\ncommit 88a65cbde603224d41eadb4fc0fd158b03486e81\n' + patch
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  if (history === 'absent') {
+    console.warn('[test] exact branding packet skipped: commits 8efda79/5c50601 not in this clone')
+  }
+
+  it.skipIf(history === 'absent')(
+    'exact branding packet: no recognised base85 line reaches the model',
+    async () => {
+      if (history !== 'present') throw history
+      const packet = rebuildExactPacket()
+      expect(createHash('sha256').update(packet, 'utf8').digest('hex')).toBe(EXACT_SHA256)
+      const payload = new Set(packet.split('\n').filter((l) => PAYLOAD_LINE.test(l)))
+      expect(payload.size).toBeGreaterThan(30000) // the three PNGs' base85, deduplicated
+
+      const { sent, warnings, prompt } = await runPacketThroughRealRunner(packet)
+
+      expect(prompt.filter((l) => payload.has(l))).toEqual([])
+      // Separator and every non-binary section arrive intact.
+      expect(sent).toContain('\ncommit 88a65cbde603224d41eadb4fc0fd158b03486e81\n')
+      for (const section of packet.split(/(?=^diff --git )/m)) {
+        if (!section.includes('\nGIT binary patch\n')) expect(sent).toContain(section)
+      }
+      expect(prompt).toContain('commit 88a65cbde603224d41eadb4fc0fd158b03486e81')
+      expect(warnings.at(-1)).toMatch(/binary payloads omitted from 6 section\(s\)/)
+      expect(warnings.at(-1)).toMatch(/prepared input truncated in 0 chunk\(s\)/)
+      expect(warnings.at(-1)).toMatch(/malformed binary sections left unchanged: 0\.$/)
+    },
+    60_000
+  )
 })
