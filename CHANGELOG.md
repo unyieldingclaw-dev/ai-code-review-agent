@@ -48,6 +48,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Genuine npm-audit findings could be discarded before publication.** There were two causes:
+  - Deduplication keeps one agent's findings per file and line. npm-audit shows all of its findings
+    at `package.json:1`, so a finding there from a higher-priority agent replaced them. They are now
+    kept alongside it.
+  - When a diff changed the root `package-lock.json` but not `package.json`, the audit ran but its
+    findings were dropped as referring to a file outside the diff. They are now kept, still shown
+    at `package.json:1`. They describe the project's dependencies, not necessarily something the
+    diff introduced. Changed-file filtering is otherwise the same.
+
+  With `--chunk`, the two manifests can land in different chunks, which each audit the whole
+  project. Equivalent audit findings are now published once, so the repeats cannot use up
+  `maxFindings`. **Known limitation:** each chunk applies `maxFindings` to its own findings first,
+  and merging cannot recover what a chunk's cap removed.
+
+  **Consumer notes:** a run that wrongly passed can now exit 1, and `--fail-fast` can stop sooner.
+  An npm-audit finding is no longer merged into another agent's finding, so that finding's
+  `corroboratingAgents` no longer lists `dependencies` because of it. On a lockfile-only diff the
+  audit now counts as a second agent, so an uncorroborated High from a model is lowered to Medium
+  there, as it already was when `package.json` changed.
+
 - **A model could label its own finding as tool output and skip the hallucination checks.** The
   LLM parser kept whatever `source` the model wrote, so a finding labelled `gitleaks` or
   `npm-audit` was exempt from the uncorroborated-severity downgrade, the unsupported-claim filter

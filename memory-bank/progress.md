@@ -7,7 +7,7 @@ tags:
   - work/completed
   - work/in-progress
   - work/backlog
-last-reviewed: 2026-12-12
+last-reviewed: 2026-12-13
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -16,11 +16,23 @@ lineage: []
 
 # Progress Tracker
 
-**Last Updated**: 2026-12-12
+**Last Updated**: 2026-12-13
 
 > Older completed work lives in
 > [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md) and
 > [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md).
+
+## 🔧 Genuine npm-audit findings no longer discarded (2026-12-13)
+
+Stacked on T1a because it trusts `source`. `deduplicate()` keeps npm-audit findings that share a
+file and line with a higher-priority agent's; `filterNonexistentFiles` keeps an npm-audit finding on
+`package.json` when the root `package-lock.json` changed (not a general tool exemption); and
+`chunkRunner.ts` publishes an audit finding repeated by several chunks once, before the cap. The
+first `/code-review` round returned Request Changes for those repeats. Consumer effects:
+`CHANGELOG.md`. The installed tool and npm users get this only after a separately approved build and
+release. **Open, separately scoped:** a chunk's own finding cap runs before the merge, which cannot
+recover what it removed; the cap can still drop lower-severity tool findings; same-rule gitleaks
+findings on one line still collapse to one.
 
 ## 🔧 T1a: LLM finding provenance assigned by code (2026-12-12)
 

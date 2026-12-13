@@ -39,7 +39,8 @@ import { annotateEvidenceLocation } from '../evidenceLocation.js'
 export const DETERMINISTIC_SOURCES: EvidenceSource[] = ['gitleaks', 'npm-audit']
 
 // Dedup tie-breaker: when multiple agents flag the same file:line, the agent
-// with the highest index is kept; others are recorded in corroboratingAgents.
+// with the highest index is kept; others are recorded in corroboratingAgents (except tool
+// findings, which are kept too -- see deduplicate).
 //
 // Rationale (highest index = most likely to be kept):
 //   secrets / error-handling — high-signal, specific, rarely false-positive
@@ -216,6 +217,17 @@ export class OrchestratorAgent {
       if (changedSet.has(normalized)) return [{ ...f, file: normalized }]
       const stripped = stripDiffPrefix(normalized)
       if (changedSet.has(stripped)) return [{ ...f, file: stripped }]
+      // WHY this one exception: DependenciesAgent audits the root project when either root manifest
+      // changes, but npmAuditParser always cites package.json, so a lockfile-only diff dropped every
+      // genuine audit finding here as hallucinated. The finding keeps its package.json location: the
+      // audit describes the project's dependencies, not a line this diff changed.
+      if (
+        f.source === 'npm-audit' &&
+        normalized === 'package.json' &&
+        changedSet.has('package-lock.json')
+      ) {
+        return [f]
+      }
       dropped?.push({ agent: f.agent, title: f.title, file: f.file })
       if (!this.quiet)
         console.error(
@@ -386,8 +398,8 @@ export class OrchestratorAgent {
 
   private deduplicate(findings: Finding[]): Finding[] {
     // Group by file:line; within each group, if multiple different agents reported,
-    // keep only the highest-priority agent's finding and record all other agents in
-    // corroboratingAgents. Same-agent findings at the same location are kept -- but one
+    // keep only the highest-priority agent's finding, plus any tool finding, and record the other
+    // agents in corroboratingAgents. Same-agent findings at the same location are kept -- but one
     // agent repeating ITSELF verbatim is collapsed first (see collapseRepeats).
     const byLocation = new Map<string, Finding[]>()
     for (const f of findings) {
@@ -404,7 +416,9 @@ export class OrchestratorAgent {
         result.push(...this.collapseRepeats(group))
       } else {
         // Multiple agents at same location — keep highest-priority agent's finding,
-        // merge all other agents into corroboratingAgents
+        // merge all other agents into corroboratingAgents. A tool finding from one of those other
+        // agents is kept as is instead: npm-audit shows every finding at package.json:1, so
+        // sharing that line does not mean describing the same problem.
         let bestPriority = -Infinity
         let bestAgent: AgentName | null = null
         for (const agent of agents) {
@@ -417,7 +431,9 @@ export class OrchestratorAgent {
         // collapseRepeats here too: `kept` is a filter, not a find, so a best-priority agent that
         // reported the same title twice at this location would otherwise still emit both.
         const kept = this.collapseRepeats(group.filter((f) => f.agent === bestAgent))
-        const dropped = group.filter((f) => f.agent !== bestAgent)
+        const others = group.filter((f) => f.agent !== bestAgent)
+        const toolFindings = others.filter((f) => DETERMINISTIC_SOURCES.includes(f.source))
+        const dropped = others.filter((f) => !DETERMINISTIC_SOURCES.includes(f.source))
         const droppedAgents = [...new Set(dropped.map((f) => f.agent))]
         const droppedIds = dropped.map((f) => f.id)
         result.push(
@@ -425,7 +441,8 @@ export class OrchestratorAgent {
             ...f,
             corroboratingAgents: [...new Set([...(f.corroboratingAgents ?? []), ...droppedAgents])],
             relatedFindings: [...(f.relatedFindings ?? []), ...droppedIds],
-          }))
+          })),
+          ...toolFindings
         )
       }
     }

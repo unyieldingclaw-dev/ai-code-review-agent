@@ -19,7 +19,7 @@ beforeEach(() => {
   mockRunTool.mockResolvedValue(null) // default: tools not found, every existing test unaffected
 })
 
-import { mkdirSync, writeFileSync, rmSync, existsSync } from 'fs'
+import { mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'fs'
 import { join } from 'path'
 import { SwarmRunner, scaleAgentTimeout, recordToolAvailability } from '../../src/core/runner.js'
 import { formatRunTiming } from '../../src/core/timingReport.js'
@@ -858,6 +858,54 @@ describe('SwarmRunner', () => {
     const firstEndIdx = events.findIndex((e) => e.phase === 'end')
     const lastStartIdx = events.map((e) => e.phase).lastIndexOf('start')
     expect(lastStartIdx).toBeLessThan(firstEndIdx)
+  })
+
+  // Regression: the orchestrator discarded genuine npm-audit findings in both cases below, so the
+  // stop check and the exit gate never saw a Critical the audit had reported.
+  it.each([
+    {
+      name: 'an LLM finding shares its location',
+      file: 'package.json',
+      agents: ['security', 'dependencies', 'correctness'],
+      llmCalls: 1,
+    },
+    {
+      name: 'only package-lock.json changed',
+      file: 'package-lock.json',
+      agents: ['dependencies', 'correctness'],
+      llmCalls: 0,
+    },
+  ])('failFast stops on a critical npm-audit finding when $name', async (c) => {
+    mockRunTool.mockResolvedValue(readFileSync('tests/fixtures/npm-audit-sample.json', 'utf-8'))
+    const provider: LLMProvider = {
+      chat: vi.fn().mockResolvedValue(
+        JSON.stringify([
+          {
+            severity: 'medium',
+            basis: 'VERIFIED',
+            file: 'package.json',
+            line: 1,
+            title: 'Model finding',
+            detail: 'detail',
+            suggestion: 'suggestion',
+          },
+        ])
+      ),
+      ping: vi.fn().mockResolvedValue({ ok: true }),
+    }
+    const config = {
+      ...DEFAULT_CONFIG,
+      agents: c.agents as AgentName[],
+      failFast: true,
+      failOn: 'high' as FailOnLevel,
+    }
+    const diff = `diff --git a/${c.file} b/${c.file}\n--- a/${c.file}\n+++ b/${c.file}\n@@ -1 +1 @@\n-a\n+b\n`
+    const result = await new SwarmRunner(config, provider).run({ diff, projectPath: '.' })
+    const critical = result.findings.filter((f) => f.severity === 'critical')
+    expect(critical.map((f) => f.source)).toEqual(['npm-audit'])
+    expectStopMatchesExitGate(result.findings, 'high')
+    expect(result.earlyExit).toEqual({ stoppedAt: 'dependencies' })
+    expect(provider.chat).toHaveBeenCalledTimes(c.llmCalls)
   })
 
   it('failFast false runs all agents regardless of finding severity', async () => {
