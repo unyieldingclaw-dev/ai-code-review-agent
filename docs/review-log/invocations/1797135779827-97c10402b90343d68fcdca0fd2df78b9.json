@@ -1,0 +1,7 @@
+{
+  "type": "invocation",
+  "review": "code-review",
+  "started_at": "2026-12-13T04:22:59.827634+00:00",
+  "scope": "staged product patch",
+  "fingerprint": "v2 commit 124a8edaba8e39ff0971e1b0e5c79fb69adf07f4 0d41714821dc924bfa5e24f1c3b86eef57b4cc9ffdef42a0bcab907b81b2a499"
+}

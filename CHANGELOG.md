@@ -48,6 +48,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A model could label its own finding as tool output and skip the hallucination checks.** The
+  LLM parser kept whatever `source` the model wrote, so a finding labelled `gitleaks` or
+  `npm-audit` was exempt from the uncorroborated-severity downgrade, the unsupported-claim filter
+  and the optional evidence check. ACR now sets `source: "llm"` on every LLM finding itself;
+  findings parsed from real gitleaks and npm-audit output keep their own source. **Consumer
+  notes:** LLM findings that reported `lizard`, `heuristic` or another self-chosen label now
+  report `llm` (`toolAvailability` still records that lizard ran), and a finding that relied on a
+  false label can now be downgraded or dropped, which can change an exit code from 1 to 0.
+
 - **Git binary patches were sent to the model as base85 text, and `--chunk` claimed full
   coverage.** A packet built with `git diff --binary` (as `/change-review` builds them) put each
   image's base85 lines into the prompt: on the 2026-12-05 branding review a 2,000-line chunk of

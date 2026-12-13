@@ -1,7 +1,12 @@
 import { describe, it, expect, vi } from 'vitest'
+import { readFileSync } from 'fs'
 import { BaseAgent } from '../../src/core/agents/base.js'
+import { OrchestratorAgent } from '../../src/core/agents/orchestrator.js'
+import { parseGitleaksOutput } from '../../src/core/gitleaksParser.js'
+import { parseNpmAuditOutput } from '../../src/core/npmAuditParser.js'
 import { validateAndNormalizeFindings, ParseFailureError } from '../../src/core/parsing.js'
 import type { LLMProvider } from '../../src/core/llm/provider.js'
+import type { DroppedHallucinatedFinding, Finding } from '../../src/core/schema.js'
 import { DEFAULT_CONFIG } from '../../src/core/config.js'
 
 // Concrete subclass for testing
@@ -441,5 +446,133 @@ describe('validateAndNormalizeFindings', () => {
     const result = validateAndNormalizeFindings([item], AGENT)
     expect(result).toHaveLength(1)
     expect(result[0].basis).toBe('SPECULATIVE')
+  })
+})
+
+// `source` decides whether a finding is trusted as deterministic tool output (DETERMINISTIC_SOURCES
+// in orchestrator.ts), so nothing the model writes may influence it. These run the model's raw
+// response through the real agent and orchestrator, because the orchestrator's own tests build
+// findings directly and cannot show where a label came from.
+describe('LLM finding provenance', () => {
+  const DIFF = `diff --git a/src/a.ts b/src/a.ts
+--- a/src/a.ts
++++ b/src/a.ts
+@@ -9,1 +9,2 @@
+ const y = 2
++const x = 1`
+
+  const runWithLabel = (source?: string, overrides: Record<string, unknown> = {}) => {
+    const response = JSON.stringify([
+      {
+        severity: 'high',
+        basis: 'INFERRED',
+        confidence: 80,
+        file: 'src/a.ts',
+        line: 10,
+        title: 'Wrong constant',
+        detail: 'The constant is wrong',
+        evidence: 'const x = 1',
+        recommendation: 'Use 2',
+        ...(source === undefined ? {} : { source }),
+        ...overrides,
+      },
+    ])
+    return new TestAgent(makeProvider(response), DEFAULT_CONFIG).run({ diff: DIFF })
+  }
+
+  // A second agent must be present or the orchestrator skips its corroboration check entirely.
+  const unrelatedFinding: Finding = {
+    id: 'design-0',
+    agent: 'design',
+    domain: 'Architecture Drift',
+    severity: 'medium',
+    basis: 'INFERRED',
+    file: 'src/b.ts',
+    line: 200,
+    title: 'Unrelated',
+    detail: 'Unrelated',
+    evidence: '',
+    impact: '',
+    recommendation: '',
+    suggestion: '',
+    blocking: false,
+    source: 'llm',
+  }
+
+  it.each([undefined, 'llm'])('keeps source llm when the model supplies %s', async (label) => {
+    const [finding] = await runWithLabel(label)
+    expect(finding.source).toBe('llm')
+  })
+
+  it.each(['gitleaks', 'npm-audit', 'lizard', 'heuristic', 'made-up'])(
+    'overrides a model-supplied source of %s with llm',
+    async (label) => {
+      const [finding] = await runWithLabel(label)
+      expect(finding.source).toBe('llm')
+    }
+  )
+
+  it.each(['gitleaks', 'npm-audit'])(
+    'downgrades an uncorroborated High even when the model claims it came from %s',
+    async (label) => {
+      const findings = await runWithLabel(label)
+      const published = new OrchestratorAgent(DEFAULT_CONFIG).synthesize([
+        ...findings,
+        unrelatedFinding,
+      ])
+      expect(published.find((f) => f.agent === 'security')?.severity).toBe('medium')
+    }
+  )
+
+  it.each(['gitleaks', 'npm-audit'])(
+    'drops an unsupported injection claim even when the model claims it came from %s',
+    async (label) => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const findings = await runWithLabel(label, {
+        title: 'SQL injection in query',
+        detail: 'User input allows SQL injection',
+      })
+      const dropped: DroppedHallucinatedFinding[] = []
+      const published = new OrchestratorAgent(DEFAULT_CONFIG).synthesize(
+        findings,
+        ['src/a.ts'],
+        dropped,
+        DIFF
+      )
+      consoleSpy.mockRestore()
+      expect(published).toEqual([])
+      expect(dropped.map((d) => d.reason)).toEqual(['unsupported-injection-claim'])
+    }
+  )
+
+  it.each([
+    [
+      'gitleaks',
+      () =>
+        parseGitleaksOutput(
+          readFileSync('tests/fixtures/gitleaks-leak-found.json', 'utf-8'),
+          'secrets'
+        ),
+    ],
+    [
+      'npm-audit',
+      () =>
+        parseNpmAuditOutput(
+          readFileSync('tests/fixtures/npm-audit-sample.json', 'utf-8'),
+          'dependencies'
+        ),
+    ],
+  ])('preserves the source and severity of genuine %s findings', (label, parse) => {
+    const serious = parse().filter((f) => f.severity === 'high' || f.severity === 'critical')
+    expect(serious.length).toBeGreaterThan(0)
+    const published = new OrchestratorAgent(DEFAULT_CONFIG).synthesize([
+      ...serious,
+      unrelatedFinding,
+    ])
+    for (const f of serious) {
+      expect(published).toContainEqual(
+        expect.objectContaining({ title: f.title, source: label, severity: f.severity })
+      )
+    }
   })
 })
