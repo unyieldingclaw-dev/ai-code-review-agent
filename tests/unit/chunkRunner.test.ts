@@ -1,7 +1,7 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { execFileSync } from 'child_process'
 import { createHash } from 'crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { runChunked, splitByFileBoundary } from '../../src/core/chunkRunner.js'
@@ -11,6 +11,13 @@ import { DEFAULT_CONFIG } from '../../src/core/config.js'
 import type { AgentName } from '../../src/core/schema.js'
 import type { LLMProvider } from '../../src/core/llm/provider.js'
 import type { ReviewResult } from '../../src/core/schema.js'
+import { runTool } from '../../src/utils/shell.js'
+
+// Wraps the real runTool, so every test that does not install its own implementation is unaffected.
+vi.mock('../../src/utils/shell.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/utils/shell.js')>()
+  return { ...actual, runTool: vi.fn(actual.runTool) }
+})
 
 function makeResult(overrides: Partial<ReviewResult> = {}): ReviewResult {
   return {
@@ -635,6 +642,167 @@ describe('runChunked', () => {
     expect(merged.evidenceCheckFilter?.checkedCount).toBe(3)
     expect(merged.evidenceCheckFilter?.unavailableCount).toBe(1)
     expect(merged.evidenceCheckFilter?.unavailableReasons).toEqual(['timeout'])
+  })
+})
+
+// Every chunk holding a root manifest audits the whole project, so when the two manifests land in
+// different chunks the same audit is reported twice. Only the tools and the model are stubbed: the
+// parsers, agents, orchestrator, split and merge are real.
+describe('runChunked — npm audit findings repeated by several chunks (real SwarmRunner)', () => {
+  const LIMIT = 64
+  const section = (file: string, lines: number) =>
+    `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -0,0 +1,${lines} @@\n` +
+    Array.from({ length: lines }, (_, i) => `+line ${i}`).join('\n') +
+    '\n'
+  const LOCKFILE = section('package-lock.json', 60)
+  const MANIFEST = section('package.json', 5)
+  const SOURCE = section('src/core/parsing.ts', 60)
+
+  type Vuln = { severity?: string; range?: string; title?: string; url?: string }
+  const auditReport = (vulns: Record<string, Vuln>) =>
+    JSON.stringify({
+      auditReportVersion: 2,
+      vulnerabilities: Object.fromEntries(
+        Object.entries(vulns).map(([name, v]) => [
+          name,
+          {
+            name,
+            severity: v.severity ?? 'high',
+            via: [
+              { title: v.title ?? `Flaw in ${name}`, url: v.url ?? `https://advisory/${name}` },
+            ],
+            range: v.range ?? '<2.0.0',
+            fixAvailable: true,
+          },
+        ])
+      ),
+    })
+  const packages = (n: number): Record<string, Vuln> =>
+    Object.fromEntries(Array.from({ length: n }, (_, i) => [`pkg-${i}`, {}]))
+  const reversed = (vulns: Record<string, Vuln>) =>
+    Object.fromEntries(Object.entries(vulns).reverse())
+
+  // Each call to npm audit returns the next report. gitleaks finds one leak, in the source file.
+  const stubTools = (...audits: string[]) => {
+    const [leak] = JSON.parse(readFileSync('tests/fixtures/gitleaks-leak-found.json', 'utf-8'))
+    vi.mocked(runTool).mockImplementation(async (cmd, args) => {
+      if (cmd === 'npm') return audits.shift() ?? null
+      const file = args[args.indexOf('--source') + 1]
+      return file === 'src/core/parsing.ts' ? JSON.stringify([{ ...leak, File: file }]) : '[]'
+    })
+  }
+  const review = async (diff: string, agents: AgentName[], modelFinding?: object) => {
+    const provider: LLMProvider = {
+      chat: vi.fn().mockResolvedValue(JSON.stringify(modelFinding ? [modelFinding] : [])),
+      ping: vi.fn().mockResolvedValue({ ok: true }),
+    }
+    const runner = new SwarmRunner({ ...DEFAULT_CONFIG, agents }, provider)
+    return runChunked(runner, { diff, projectPath: '.' }, LIMIT, DEFAULT_CONFIG.maxFindings)
+  }
+  const npmAudits = () => vi.mocked(runTool).mock.calls.filter(([cmd]) => cmd === 'npm').length
+  const auditTitles = (result: ReviewResult) =>
+    result.findings.filter((f) => f.source === 'npm-audit').map((f) => f.title)
+
+  beforeEach(() => {
+    vi.mocked(runTool).mockClear()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    const actual = await vi.importActual<typeof import('../../src/utils/shell.js')>(
+      '../../src/utils/shell.js'
+    )
+    vi.mocked(runTool).mockImplementation(actual.runTool)
+  })
+
+  it.each([
+    { order: 'lockfile first', diff: LOCKFILE + MANIFEST + SOURCE },
+    { order: 'package.json first', diff: MANIFEST + LOCKFILE + SOURCE },
+  ])(
+    'publishes each once, so repeats cannot push a gitleaks High past the cap ($order)',
+    async ({ diff }) => {
+      stubTools(auditReport(packages(10)), auditReport(reversed(packages(10))))
+      const result = await review(diff, ['dependencies', 'secrets'])
+
+      expect(result.findings.filter((f) => f.source === 'gitleaks')).toHaveLength(1)
+      expect(auditTitles(result).sort()).toEqual(
+        Object.keys(packages(10)).map((name) => `Known vulnerability in ${name}`)
+      )
+      expect(result.summary.totalFindings).toBe(11)
+      expect(result.summary.bySeverity).toEqual({ high: 11 })
+      expect(result.summary.byAgent).toEqual({ dependencies: 10, secrets: 1 })
+      // Only the merged findings change: every chunk still runs, and both audits still happen.
+      expect(npmAudits()).toBe(2)
+      expect(result.chunking).toEqual({ reviewed: 3, total: 3 })
+      expect(result.agentStatus).toEqual({ dependencies: 'ok', secrets: 'ok' })
+      expect(result.toolAvailability).toEqual({ npmAudit: 'used', gitleaks: 'used' })
+      expect(result.earlyExit).toBeUndefined()
+    }
+  )
+
+  it('matches findings listed in a different order, not by their generated ids', async () => {
+    // Ids are numbered by position, so id 0 is pkg-0 in the first chunk and pkg-2 in the second.
+    stubTools(
+      auditReport({ 'pkg-0': {}, 'pkg-1': {} }),
+      auditReport({ 'pkg-2': {}, 'pkg-1': {}, 'pkg-0': {} })
+    )
+    const result = await review(LOCKFILE + MANIFEST, ['dependencies'])
+    expect(auditTitles(result).sort()).toEqual(
+      ['pkg-0', 'pkg-1', 'pkg-2'].map((name) => `Known vulnerability in ${name}`)
+    )
+  })
+
+  it('publishes each once when both manifests share a chunk', async () => {
+    stubTools(auditReport(packages(3)))
+    const result = await review(section('package-lock.json', 5) + MANIFEST, ['dependencies'])
+    expect(npmAudits()).toBe(1)
+    expect(auditTitles(result)).toHaveLength(3)
+    expect(result.summary.bySeverity).toEqual({ high: 3 })
+  })
+
+  it.each([
+    ['severity', { severity: 'critical' }],
+    ['affected range', { range: '<3.0.0' }],
+    ['advisory', { title: 'Another flaw' }],
+  ])('keeps both findings for one package when the %s differs', async (_, change) => {
+    stubTools(auditReport({ 'pkg-0': {} }), auditReport({ 'pkg-0': change }))
+    const result = await review(LOCKFILE + MANIFEST, ['dependencies'])
+    expect(auditTitles(result)).toHaveLength(2)
+  })
+
+  it('keeps both packages when they share one advisory', async () => {
+    const shared = { title: 'Shared flaw', url: 'https://advisory/shared' }
+    const report = auditReport({ 'pkg-0': shared, 'pkg-1': shared })
+    stubTools(report, report)
+    const result = await review(LOCKFILE + MANIFEST, ['dependencies'])
+    expect(auditTitles(result).sort()).toEqual([
+      'Known vulnerability in pkg-0',
+      'Known vulnerability in pkg-1',
+    ])
+  })
+
+  it('keeps the copy that records a merged model finding, whichever chunk ran first', async () => {
+    stubTools(auditReport(packages(1)), auditReport(packages(1)))
+    const result = await review(LOCKFILE + MANIFEST, ['dependencies', 'design'], {
+      severity: 'medium',
+      basis: 'VERIFIED',
+      file: 'package.json',
+      line: 1,
+      title: 'Model finding',
+      detail: 'detail',
+      suggestion: 'suggestion',
+    })
+    expect(auditTitles(result)).toHaveLength(1)
+    expect(result.findings[0].corroboratingAgents).toEqual(['design'])
+  })
+
+  it.each(['llm', 'gitleaks'])('does not merge repeated %s findings', async (source) => {
+    const repeated = { id: 'x', severity: 'high', basis: 'VERIFIED', title: 'Same', source }
+    const run = vi.fn().mockResolvedValue(makeResult({ findings: [repeated as never] }))
+    const runner = { run } as unknown as SwarmRunner
+    const result = await runChunked(runner, { diff: makeMultiFileDiff(2) }, 2000, 15)
+    expect(result.findings).toHaveLength(2)
   })
 })
 

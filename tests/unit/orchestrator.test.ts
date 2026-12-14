@@ -1,8 +1,16 @@
 // tests/unit/orchestrator.test.ts
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import { readFileSync } from 'fs'
 import { OrchestratorAgent } from '../../src/core/agents/orchestrator.js'
+import { DependenciesAgent } from '../../src/core/agents/dependencies.js'
+import { DesignAgent } from '../../src/core/agents/design.js'
 import { DEFAULT_CONFIG } from '../../src/core/config.js'
-import type { Finding } from '../../src/core/schema.js'
+import { parseGitleaksOutput } from '../../src/core/gitleaksParser.js'
+import { parseNpmAuditOutput } from '../../src/core/npmAuditParser.js'
+import { validateAndNormalizeFindings } from '../../src/core/parsing.js'
+import { extractChangedFiles } from '../../src/core/policyFilter.js'
+import type { LLMProvider } from '../../src/core/llm/provider.js'
+import type { AgentName, DroppedHallucinatedFinding, Finding } from '../../src/core/schema.js'
 
 const finding = (overrides: Partial<Finding> = {}): Finding => ({
   id: 'security-0',
@@ -1142,5 +1150,167 @@ describe('synthesize - evidence location stamping', () => {
   it('leaves locationCheck unset when no diff is supplied', () => {
     const result = orch.synthesize([finding()])
     expect(result[0]?.locationCheck).toBeUndefined()
+  })
+})
+
+// A finding a real tool produced must not vanish because of where it is displayed. npm-audit has no
+// source line, so every one of its findings is shown at package.json:1. The findings here come from
+// the real parsers and agents, so `source` is set the way production sets it.
+describe('OrchestratorAgent.synthesize — genuine tool findings are not discarded', () => {
+  const orch = new OrchestratorAgent(DEFAULT_CONFIG)
+  const npmAudit = () =>
+    parseNpmAuditOutput(
+      readFileSync('tests/fixtures/npm-audit-sample.json', 'utf-8'),
+      'dependencies'
+    )
+  const gitleaks = (file: string, line: number) => {
+    const [leak] = JSON.parse(readFileSync('tests/fixtures/gitleaks-leak-found.json', 'utf-8'))
+    return parseGitleaksOutput(
+      JSON.stringify([{ ...leak, File: file, StartLine: line }]),
+      'secrets'
+    )
+  }
+  const rawFinding = (overrides: Record<string, unknown> = {}) => ({
+    severity: 'medium',
+    basis: 'INFERRED',
+    confidence: 80,
+    file: 'package.json',
+    line: 1,
+    title: 'Model finding',
+    detail: 'detail',
+    evidence: 'evidence',
+    recommendation: 'recommendation',
+    ...overrides,
+  })
+  const llm = (agent: AgentName, overrides: Record<string, unknown> = {}) =>
+    validateAndNormalizeFindings([rawFinding(overrides)], agent)
+  const providerReturning = (finding: unknown): LLMProvider => ({
+    chat: vi.fn().mockResolvedValue(JSON.stringify([finding])),
+    ping: vi.fn().mockResolvedValue({ ok: true }),
+  })
+  const npmTitles = (findings: Finding[]) =>
+    findings
+      .filter((f) => f.source === 'npm-audit')
+      .map((f) => `${f.severity}: ${f.title}`)
+      .sort()
+  const ALL_NPM = npmTitles(npmAudit())
+
+  it('the npm-audit fixture has a critical and more than one finding (guards the tests below)', () => {
+    expect(ALL_NPM.length).toBeGreaterThan(1)
+    expect(ALL_NPM.some((t) => t.startsWith('critical'))).toBe(true)
+  })
+
+  describe('sharing a location with another agent', () => {
+    it.each(['license', 'correctness', 'security'] as AgentName[])(
+      'keeps every npm-audit finding beside a higher-priority %s LLM finding, and that finding too',
+      (agent) => {
+        const result = orch.synthesize([...npmAudit(), ...llm(agent)])
+        expect(npmTitles(result)).toEqual(ALL_NPM)
+        expect(result.filter((f) => f.agent === agent)).toHaveLength(1)
+      }
+    )
+
+    it('keeps npm-audit findings beside a genuine gitleaks finding at the same location', () => {
+      const result = orch.synthesize([...npmAudit(), ...gitleaks('package.json', 1)])
+      expect(npmTitles(result)).toEqual(ALL_NPM)
+      expect(result.filter((f) => f.source === 'gitleaks')).toHaveLength(1)
+    })
+
+    it('does not list a kept finding as corroborating or related, and still lists a dropped one', () => {
+      const design = llm('design')
+      const result = orch.synthesize([...npmAudit(), ...design, ...llm('security')])
+      const security = result.find((f) => f.agent === 'security')
+      expect(security?.corroboratingAgents).toEqual(['design'])
+      expect(security?.relatedFindings).toEqual(design.map((f) => f.id))
+      // The dropped LLM finding agreed with nothing npm reported, so it vouches for none of it.
+      const npm = result.filter((f) => f.source === 'npm-audit')
+      expect(npm).toHaveLength(ALL_NPM.length)
+      expect(npm.every((f) => f.corroboratingAgents === undefined)).toBe(true)
+      expect(npm.every((f) => f.relatedFindings === undefined)).toBe(true)
+    })
+
+    it('still merges an LLM finding into a gitleaks finding at the same location', () => {
+      const result = orch.synthesize([
+        ...gitleaks('src/a.ts', 5),
+        ...llm('security', { file: 'src/a.ts', line: 5 }),
+      ])
+      expect(result.map((f) => f.source)).toEqual(['gitleaks'])
+      expect(result[0].corroboratingAgents).toEqual(['security'])
+    })
+
+    it('still merges a lower-priority LLM finding into npm-audit findings', () => {
+      const design = llm('design')
+      const result = orch.synthesize([...npmAudit(), ...design])
+      expect(npmTitles(result)).toEqual(ALL_NPM)
+      expect(result.filter((f) => f.source === 'llm')).toEqual([])
+      for (const f of result) {
+        expect(f.corroboratingAgents).toEqual(['design'])
+        expect(f.relatedFindings).toEqual(design.map((d) => d.id))
+      }
+    })
+
+    it('still merges a model finding that claims to be npm-audit', async () => {
+      const at = { file: 'src/a.ts', line: 3 }
+      const forged = await new DesignAgent(
+        providerReturning(rawFinding({ ...at, source: 'npm-audit' })),
+        DEFAULT_CONFIG
+      ).run({ diff: 'diff' })
+      expect(forged).toHaveLength(1)
+      const result = orch.synthesize([...forged, ...llm('security', at)])
+      expect(result.map((f) => f.agent)).toEqual(['security'])
+      expect(result[0].corroboratingAgents).toEqual(['design'])
+    })
+  })
+
+  describe('changed-file filtering', () => {
+    const diffOf = (file: string) =>
+      `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1,1 +1,1 @@\n-old\n+new\n`
+    const review = (findings: Finding[], file: string) => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const dropped: DroppedHallucinatedFinding[] = []
+      const diff = diffOf(file)
+      const published = orch.synthesize(findings, extractChangedFiles(diff), dropped, diff)
+      spy.mockRestore()
+      return { published, dropped }
+    }
+
+    it('keeps npm-audit findings when only the root package-lock.json changed', () => {
+      const { published, dropped } = review(npmAudit(), 'package-lock.json')
+      expect(npmTitles(published)).toEqual(ALL_NPM)
+      expect(dropped).toEqual([])
+      // Not moved onto a line the diff changed, and not reported as checked against the diff.
+      expect(published.every((f) => f.file === 'package.json' && f.line === 1)).toBe(true)
+      expect(published.every((f) => f.locationCheck === 'unknown')).toBe(true)
+    })
+
+    it('keeps npm-audit findings when only package.json changed', () => {
+      expect(npmTitles(review(npmAudit(), 'package.json').published)).toEqual(ALL_NPM)
+    })
+
+    it.each(['src/a.ts', 'packages/app/package-lock.json'])(
+      'still drops npm-audit findings when only %s changed',
+      (file) => {
+        const { published, dropped } = review(npmAudit(), file)
+        expect(published).toEqual([])
+        expect(dropped).toHaveLength(ALL_NPM.length)
+      }
+    )
+
+    it('still drops a gitleaks finding for an unchanged file', () => {
+      expect(review(gitleaks('package.json', 1), 'package-lock.json').published).toEqual([])
+    })
+
+    it.each([undefined, 'npm-audit'])(
+      'still drops a model finding on package.json when only the lockfile changed (model label: %s)',
+      async (source) => {
+        // No projectPath, so the agent takes its LLM fallback: same agent, same file, no tool.
+        const findings = await new DependenciesAgent(
+          providerReturning(rawFinding({ severity: 'critical', source })),
+          DEFAULT_CONFIG
+        ).run({ diff: diffOf('package-lock.json') })
+        expect(findings).toHaveLength(1)
+        expect(review(findings, 'package-lock.json').published).toEqual([])
+      }
+    )
   })
 })

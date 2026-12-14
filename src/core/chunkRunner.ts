@@ -43,10 +43,11 @@
 // (findings, testFiles, summary, sanitizer) IS fully merged
 // below too, including a global severity-sort + maxFindings cap (see capAndSort) so a large diff's
 // merged report doesn't silently exceed the documented cap or order findings chunk-then-severity.
-// Cross-chunk duplicate findings are not deduped (each chunk's own OrchestratorAgent.synthesize()
-// call only ever sees that chunk's own findings) -- narrow in practice since chunks are
-// non-overlapping diff content, and genuinely cosmetic (a near-duplicate finding shown twice)
-// rather than a correctness problem, unlike the boundary-drop issue above.
+// Cross-chunk duplicate findings are deduped for npm-audit only (see dropRepeatedAuditFindings):
+// each chunk holding a root manifest audits the whole project, so its findings do repeat. Other
+// findings describe their own chunk's non-overlapping diff content, and are left alone.
+// Known limitation: each chunk's synthesize() has already applied maxFindings to its own list, so
+// the merge cannot recover a finding a chunk's cap removed.
 import type { SwarmRunner } from './runner.js'
 import { applyIgnoreFilter } from './runner.js'
 import type {
@@ -181,13 +182,48 @@ function capAndSort(findings: ReviewResult['findings'], maxFindings: number) {
     .slice(0, maxFindings)
 }
 
+// WHY before the cap: package.json and package-lock.json can land in different chunks, and then each
+// reports the same whole-project audit. The repeats used up the cap and pushed out distinct
+// findings, including genuine gitleaks ones.
+//
+// WHY the key is the content the audit reported: ids are numbered per chunk, every audit finding is
+// shown at package.json:1, and several packages can share one advisory. A difference in any of
+// these fields keeps both findings.
+function dropRepeatedAuditFindings(findings: ReviewResult['findings']): ReviewResult['findings'] {
+  const kept: ReviewResult['findings'] = []
+  const indexByContent = new Map<string, number>()
+  for (const f of findings) {
+    if (f.source !== 'npm-audit') {
+      kept.push(f)
+      continue
+    }
+    const key = JSON.stringify([
+      f.title,
+      f.severity,
+      f.detail,
+      f.evidence,
+      f.impact,
+      f.recommendation,
+    ])
+    const index = indexByContent.get(key)
+    if (index === undefined) {
+      indexByContent.set(key, kept.length)
+      kept.push(f)
+    } else if (f.corroboratingAgents?.length) {
+      // Only the chunk holding package.json can have merged a model finding into its copy.
+      kept[index] = f
+    }
+  }
+  return kept
+}
+
 function mergeResults(
   results: ReviewResult[],
   maxFindings: number,
   totalChunks: number
 ): ReviewResult {
   const findings = capAndSort(
-    results.flatMap((r) => r.findings),
+    dropRepeatedAuditFindings(results.flatMap((r) => r.findings)),
     maxFindings
   )
   const testFiles: GeneratedTestFile[] = results.flatMap((r) => r.testFiles)

@@ -396,6 +396,8 @@ Negation patterns (`!`) are supported — a file matching `!important.log` is ke
 | Hallucination cross-check     | always on                            | Critical/High require corroboration or ≥60% confidence         |
 | Finding deduplication         | always on                            | same file:line across agents merged with `corroboratingAgents` |
 
+A gitleaks or npm-audit finding is never merged into another agent's finding.
+
 ## Confidence Scoring
 
 Each agent self-reports a `confidence` value (0–100) alongside each finding. The orchestrator uses confidence + corroboration together:

@@ -191,7 +191,11 @@ export function validateAndNormalizeFindings(items: unknown[], agentName: AgentN
       // JSON omitted `blocking` (a field the schema doesn't mark required, so omission is a real,
       // model-nondeterministic occurrence, not a hypothetical).
       blocking: f.blocking ?? (f.severity === 'critical' || f.severity === 'high'),
-      source: f.source ?? 'llm',
+      // WHY the model's own `source` is ignored: everything here came from an LLM response, and
+      // DETERMINISTIC_SOURCES (orchestrator.ts) exempts 'gitleaks'/'npm-audit' findings from the
+      // severity downgrade, claim filter and evidence check. Honouring the model's label would let
+      // it claim that exemption. Real tool findings come from their own parsers, never from here.
+      source: 'llm',
       ...(f.lineEnd !== undefined ? { lineEnd: Math.max(f.line, f.lineEnd) } : {}),
     }
   })
