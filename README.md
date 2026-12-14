@@ -345,8 +345,8 @@ Policy decisions appear in `--format json` output under `result.policy`. They ar
 
 **Note on defaults:** `security` and `adversarial` exclude `**/*.md` by default (documentation
 files were being misread as executable code), plus `calibration/fixtures/**` and
-`calibration/*.json` on `main` (this repo's synthetic vulnerable fixtures were being read as real
-code; not in the published 1.15.0). `ai-review.config.json`'s config loading does a
+`calibration/*.json` since 2.0.0 (this repo's synthetic vulnerable fixtures were being read as real
+code). `ai-review.config.json`'s config loading does a
 shallow merge — if you set your own `agentPolicy` for _any_ agent, it replaces the entire
 `agentPolicy` object, including these defaults. Re-specify them in your own config if you want to
 keep them:
@@ -460,7 +460,7 @@ Every `--format json` response includes a stable envelope:
 ```json
 {
   "schemaVersion": "ai-review-agent/v1",
-  "toolVersion": "1.15.0",
+  "toolVersion": "2.0.0",
   "profile": "change-review",
   "findings": [],
   "testFiles": [],
@@ -494,6 +494,21 @@ Every `--format json` response includes a stable envelope:
   **This is the field to check before trusting a clean result** — any non-`"ok"` value means that
   agent contributed nothing, and it is what drives exit code `2`. A run can report zero findings
   because the code is clean or because every agent failed; only this field distinguishes them.
+- `agentsPlanned` is how many agents the run scheduled for this diff. If `agentStatus` lists fewer,
+  the others never ran. Under `--chunk` it is the largest number scheduled for any one chunk, or the
+  number of agents in `agentStatus` if that is higher.
+- `earlyExit` only appears when `--fail-fast` stopped the run: `{ "stoppedAt": "<agent>" }`. That can
+  be the last agent, so compare `agentsPlanned` with `agentStatus` to see whether any were missed.
+- `truncation` only appears when the diff was cut at `--max-lines`:
+  `{ "truncated": true, "originalLines": 6578, "keptLines": 2000 }`. Lines are counted after ignored
+  files and binary patch data are removed. **A chunked result does not currently include it**, even if
+  a chunk was cut; only stderr reports that.
+- `chunking` only appears when `--chunk` split the review: `{ "total": 5, "reviewed": 2 }`. `reviewed`
+  counts the chunks that ran, so `reviewed` equal to `total` does not prove full coverage: a chunk
+  can still have been cut or had agents fail.
+- `toolAvailability` reports `gitleaks`, `npmAudit` and `lizard`, each only if its agent completed:
+  `"used"`, `"partial"` (it covered only part of the diff), `"unavailable-llm-fallback"` (the model
+  worked without it) or `"not-applicable"`.
 - `testFiles` is always present and empty unless `--suggest-tests` or `--write-tests` was passed.
   Each entry is `{ path, content, framework }`. A default run never writes files.
 - `policy` only appears when at least one agent was skipped by policy rules. An agent is listed
