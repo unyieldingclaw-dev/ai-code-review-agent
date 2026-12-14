@@ -7,7 +7,7 @@ tags:
   - work/completed
   - work/in-progress
   - work/backlog
-last-reviewed: 2026-12-13
+last-reviewed: 2026-12-14
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -16,13 +16,24 @@ lineage: []
 
 # Progress Tracker
 
-**Last Updated**: 2026-12-13
+**Last Updated**: 2026-12-14
 
 > Older completed work lives in
 > [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md) and
 > [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md).
 
-## 🔧 Genuine npm-audit findings no longer discarded (2026-12-13)
+## 🔧 Release 2.0.0 prepared (2026-12-14)
+
+First release since 1.15.0; contents and consumer effects are in `CHANGELOG.md`. Major because
+`undici` 7 needs Node 20.18.1, which `^1` ranges would otherwise deliver to Node 18 users. npm has it
+only once `v2.0.0` is tagged from `main` and the Release workflow passes: check
+`npm view ai-review-agent version`, not this entry. **The linked `ai-review-agent` reads its version
+from `package.json` at run time**, so a checkout that moves to the release reports 2.0.0 while
+`dist/` is still old; rebuild straight after updating it. **Open:** the lockfile's production advisories
+(on 2026-12-14 fresh npm installs resolved past them; this checkout does not); the VS Code extension
+stays pinned to 1.15.0.
+
+## ✅ Genuine npm-audit findings no longer discarded (2026-12-13): merged as #131 (`d6608f5`)
 
 Stacked on T1a because it trusts `source`. `deduplicate()` keeps npm-audit findings that share a
 file and line with a higher-priority agent's; `filterNonexistentFiles` keeps an npm-audit finding on
@@ -31,10 +42,10 @@ file and line with a higher-priority agent's; `filterNonexistentFiles` keeps an 
 first `/code-review` round returned Request Changes for those repeats. Consumer effects:
 `CHANGELOG.md`. The installed tool and npm users get this only after a separately approved build and
 release. **Open, separately scoped:** a chunk's own finding cap runs before the merge, which cannot
-recover what it removed; the cap can still drop lower-severity tool findings; same-rule gitleaks
+recover what it removed; the cap can still drop tool findings; same-rule gitleaks
 findings on one line still collapse to one.
 
-## 🔧 T1a: LLM finding provenance assigned by code (2026-12-12)
+## ✅ T1a: LLM finding provenance assigned by code (2026-12-12): merged as #131 (`d6608f5`)
 
 `validateAndNormalizeFindings` (`src/core/parsing.ts`) now always sets `source: 'llm'`. It used to
 keep the model's own label, so a finding claiming `gitleaks` or `npm-audit` skipped the checks
@@ -44,6 +55,13 @@ aggregation, applicability and reporting, including model-supplied `blocking` an
 `corroboratingAgents`); and a candidate fix, read from the code and not yet reproduced: when
 gitleaks scans some files and fails on others, `SecretsAgent.run()` discards the findings it already
 has and returns only the LLM's. That one needs a deterministic reproduction and its own approval.
+
+## ✅ Git binary patches omitted from prompts (2026-12-10): merged as #130 (`124a8ed`)
+
+`src/core/diffSplit.ts` replaces recognised `GIT binary patch` data with one line before the
+`--max-lines` limit and the chunk split, and `--chunk` no longer claims full coverage. Detection
+limits and consumer effects: `CHANGELOG.md`. **Open:** `mergeResults` still drops `truncation` (entry
+below).
 
 ## ✅ "Agent Thinking Config" corrected (2026-12-07): merged as #126 (`b79c19b`)
 

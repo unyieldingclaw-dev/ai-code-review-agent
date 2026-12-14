@@ -5,6 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.0.0] — 2026-12-14 (tool findings kept, partial reviews say so, Node 20.18.1 required)
+
+**Upgrading from 1.15.0:**
+
+- **Node.js 20.18.1 or later is required** (see Changed).
+- **The same diff can now give different findings or a different exit code.** A run that passed can
+  now fail, a run that failed can now pass, and the finding cap can drop a genuine finding that was
+  published before, including a gitleaks High. The conditions are in the consumer notes and accepted
+  effects under Fixed. Exit codes keep their meanings, no CLI option was added or removed, and the
+  JSON `schemaVersion` is still `ai-review-agent/v1`.
+- Entries about `calibration/`, `.github/workflows/`, `scripts/reviewIncompleteness.cjs` and
+  `vscode-extension/` describe this repository. Those files are not in the npm package.
+
 ### Added
 
 - **`calibration/ollamaLogCheck.ts` explains a calibration window from Ollama's own server log.**
@@ -43,8 +56,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **BREAKING for Node older than 20.18.1: `engines.node` is now `>=20.18.1`, and `undici` is a new
   runtime dependency.** undici 7, which the chat-timeout fix below needs, supports nothing older.
   Node 18 and every Node 20 release before 20.18.1 are no longer supported; both lines are past
-  end of life, and CI runs Node 24. The README and the four setup scripts (`scripts/setup.*`,
-  `scripts/dev-setup.*`) now check for 20.18.1 rather than 18.
+  end of life. CI runs Node 24; the 2.0.0 package was also run on Node 20.20.2, 22 and 26, but not on
+  20.18.1 itself, which is undici's stated minimum. npm only warns about an unsupported Node version
+  unless `engine-strict` is set, so upgrade Node before installing. The README and the four setup
+  scripts (`scripts/setup.*`, `scripts/dev-setup.*`) now check for 20.18.1 rather than 18.
+
+- **The `security` and `adversarial` agents skip more files by default.** They already skipped
+  `**/*.md`; they now also skip `calibration/fixtures/**` and `calibration/*.json`, because they read
+  this repository's deliberately vulnerable fixtures as real code. The default applies to every
+  project, so if yours keeps files at those paths, the two agents no longer review them; reports name
+  the agents and count the files withheld. To review them, set your own `agentPolicy`, which replaces
+  all the defaults.
 
 ### Fixed
 
@@ -63,10 +85,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and merging cannot recover what a chunk's cap removed.
 
   **Consumer notes:** a run that wrongly passed can now exit 1, and `--fail-fast` can stop sooner.
-  An npm-audit finding is no longer merged into another agent's finding, so that finding's
-  `corroboratingAgents` no longer lists `dependencies` because of it. On a lockfile-only diff the
-  audit now counts as a second agent, so an uncorroborated High from a model is lowered to Medium
-  there, as it already was when `package.json` changed.
+  A lockfile-only change can now fail because of vulnerabilities the project already had. An
+  npm-audit finding is no longer merged into another agent's finding, so that finding's
+  `corroboratingAgents` no longer lists `dependencies` because of it.
+
+  **Two accepted effects.** Audit findings that used to be lost now count in two existing rules. The
+  conditions below are judged on the diff ACR actually reviews: what is left after ignored files are
+  removed and `--max-lines` is applied, and each chunk separately with `--chunk`. So they also apply
+  when a change touches both manifests but `package.json` is ignored, cut off or in another chunk.
+  - **Finding cap.** Audit findings count toward `maxFindings` (default 15). When they and the other
+    findings ranked at or above it fill the cap, a genuine finding that 1.15.0 published can be
+    dropped, including a gitleaks High, with or without `--chunk`. Fifteen High audit findings are
+    enough alone; fewer are enough alongside other high-severity findings. Medium findings can be
+    pushed out the same way. This is new when the reviewed diff has `package-lock.json` but not
+    `package.json`, and when it has `package.json` and a higher-priority agent also reported
+    `package.json:1`; it could already happen in other reviewed diffs with `package.json`. With
+    `--chunk` the cap is applied again when chunks are merged, so audit findings from one chunk can
+    also push out findings from another. It does not change the pass/fail result.
+  - **Severity downgrade.** When the reviewed diff has `package-lock.json` but not `package.json`, the
+    audit now counts as a second agent. If only one other agent reported, each of its Highs that no
+    other agent corroborates is lowered to Medium, or removed if marked `SPECULATIVE`, and each such
+    Critical with confidence below 60 is lowered to High. gitleaks findings are exempt. A run that
+    failed only on those findings can now pass. This already applied when the reviewed diff had
+    `package.json`.
 
 - **A model could label its own finding as tool output and skip the hallucination checks.** The
   LLM parser kept whatever `source` the model wrote, so a finding labelled `gitleaks` or
@@ -123,6 +164,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `--fail-on any` no longer stops on findings the report never shows (Lows, and SPECULATIVE
   findings below High). Still true, and unchanged: a solo High from the first agent to report
   stops the run, though a full run might later downgrade it; that run exits 1, consistently.
+
+- **Models in the `qwen` family that cannot think failed on every call.** ACR guessed thinking
+  support from the model's name and sent `think: true` to models such as `qwen2.5-coder`, which Ollama
+  rejects with HTTP 400. It now asks Ollama's `/api/show` once per run and sends `think: true` only to
+  models that list the `thinking` capability. Thinking models outside the `qwen` and `deepseek-r1`
+  families therefore now think too, which can make them slower. If the check fails, ACR warns on
+  stderr, leaves `think` out of that call and checks again on the next. The default `devstral:latest`
+  is unaffected.
 
 - **Any Ollama chat call longer than 300 s failed as a bare `fetch failed`, whatever `--timeout`
   said.** Node's default `fetch` dispatcher (undici) abandons a response whose headers take over
@@ -204,6 +253,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   real denominator would have rendered `from 3/3 agents that completed` on every fail-fast run,
   turning a silent omission into a confident false claim.
 
+- **The headline of markdown and MCP output for a partial review now says INCOMPLETE.** It was a plain
+  count or a "no critical or high findings" check mark, with any warning further down; only MCP output
+  with no findings at all already said so. A review is partial when the diff was cut at `--max-lines`,
+  an agent failed, or the run stopped early. With `--chunk`, a chunk that was cut is still reported
+  only on stderr and does not change the headline. The markdown line now reads, for example,
+  `INCOMPLETE — **15 findings** in 2000/6578 lines reviewed`, so anything that parses it needs
+  updating.
+
 - **A chunked run that stops early no longer looks complete.** `chunkRunner` breaks its loop when a
   chunk reports `earlyExit`, while the merge omitted `truncation` on the stated premise that
   "Full coverage achieved across all chunks" — which the break falsifies. `mergeResults` only ever
@@ -221,6 +278,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `vscode-extension` keeps its own hand-maintained copy of the envelope, which did not declare
     `earlyExit`, `agentStatus` **or** `truncation`. It was three fixes behind, and `renderReport`
     had no test coverage at all — which is how it drifted unnoticed.
+
+- **The VS Code extension (built from source, not distributed) showed an error instead of the report
+  when the CLI exited 2 or 3.** It now shows the report. Its package includes the CLI's dependencies,
+  its overall timeout follows the agents selected, and its per-agent timeout defaults to the CLI's own
+  scaling. It is pinned to `ai-review-agent` 1.15.0, so it does not have this release's fixes.
 
 - **Two unit tests no longer assert on wall-clock time.** `runner.test.ts` required a call to
   finish in under 50 ms as a proxy for "the timeout was not scaled", which fails whenever the
@@ -319,8 +381,6 @@ json` was never affected** — `formatJson` is `JSON.stringify(result, null, 2)`
   indistinguishable from one that had. Making the state visible is what makes the assertion wrong.
   Reported to the consumer, who is fixing it; this change was not held for it, because the report
   is now truthful and the description is what lags.
-- Still open at the time: `--fail-fast` triggered on **pre-orchestrator** severity while the exit
-  code read **post-orchestrator** severity. Fixed under [Unreleased].
 
 ## [1.15.0] — 2026-08-27 (a timing number now says what it spans)
 
