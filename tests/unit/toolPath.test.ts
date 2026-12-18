@@ -234,9 +234,14 @@ describe('programs planted in the reviewed project', () => {
   it('does not let npm start any program', async () => {
     const scripts = { go: `node -e "require('fs').writeFileSync('ran', '')"` }
     writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'x', scripts }))
-    const run = await runTool('npm', ['run', 'go'], undefined, project)
-    // npm got as far as starting it.
-    expect(run).toContain('> go')
+    process.env.npm_config_logs_dir = join(project, 'logs')
+    await runTool('npm', ['run', 'go'], undefined, project)
+    // npm got as far as starting it, and ACR stopped it. WHY npm's log file: what npm prints before it starts a
+    // script differs between versions; the log file has the error in npm 11 and 12.
+    const logs = readdirSync(join(project, 'logs')).map((f) =>
+      readFileSync(join(project, 'logs', f), 'utf8')
+    )
+    expect(logs.join('')).toContain('ACR lets npm start no other program')
     expect(existsSync(join(project, 'ran'))).toBe(false)
   })
 })
