@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { Command } from 'commander'
 import updateNotifier from 'update-notifier'
-import { spawnSync } from 'child_process'
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'fs'
 import { fileURLToPath } from 'url'
 import { join, resolve, dirname } from 'path'
@@ -23,6 +22,7 @@ import {
 } from './exitCode.js'
 import type { FailOnLevel } from './exitCode.js'
 import { resolveProfile } from '../core/profiles.js'
+import { runGit } from '../utils/shell.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const { name, version } = JSON.parse(
@@ -479,8 +479,8 @@ export function resolveWriteTestPath(projectPath: string, testFilePath: string):
   return resolvedOut
 }
 
-function gitSync(args: string[]): string {
-  const result = spawnSync('git', args, { encoding: 'utf-8', maxBuffer: 50 * 1024 * 1024 })
+function gitSync(dir: string, args: string[]): string {
+  const result = runGit(dir, args)
   if (result.error) throw result.error
   if (result.status !== 0)
     throw new Error(result.stderr || `git exited with status ${result.status}`)
@@ -498,11 +498,11 @@ function getDiff(diffFile?: string, dir?: string): string {
     return readFileSync(diffFile, 'utf-8')
   }
   if (dir) {
-    return gitSync(['-C', dir, 'diff', 'HEAD'])
+    return gitSync(dir, ['diff', 'HEAD'])
   }
-  const staged = gitSync(['diff', '--staged'])
+  const staged = gitSync('.', ['diff', '--staged'])
   if (staged.trim()) return staged
-  return gitSync(['diff'])
+  return gitSync('.', ['diff'])
 }
 
 export function checkForUpdates(): void {

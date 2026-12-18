@@ -186,7 +186,6 @@ describe('DependenciesAgent npm-audit integration', () => {
       'npm',
       ['audit', '--json'],
       undefined,
-      true,
       '/some/other/project'
     )
   })

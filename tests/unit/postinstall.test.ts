@@ -20,7 +20,7 @@ vi.mock('os', async (importOriginal) => {
   }
 })
 
-import { existsSync, mkdirSync, copyFileSync } from 'fs'
+import { existsSync, mkdirSync, copyFileSync, readFileSync } from 'fs'
 import { copyCommandFile, resolveEffectiveHomeDir } from '../../scripts/postinstall.mjs'
 
 describe('postinstall copyCommandFile', () => {
@@ -146,4 +146,11 @@ describe('postinstall resolveEffectiveHomeDir', () => {
     expect(resolveEffectiveHomeDir()).toBe('/fake/home')
     expect(existsSync).not.toHaveBeenCalled()
   })
+})
+
+// Claude Code follows this file in whatever project is open, so it must not build or start that project's code.
+it('the /ai-review command starts the installed ACR only', () => {
+  const command = readFileSync(join(__dirname, '../../.claude/commands/ai-review.md'), 'utf-8')
+  expect(command).not.toMatch(/\bnpm run\b|\bnpx\b|\bnode /)
+  expect(command).toContain('command -v ai-review-agent')
 })

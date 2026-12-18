@@ -271,7 +271,6 @@ diff --git a/src/core/schema.ts b/src/core/schema.ts
       'gitleaks',
       expect.arrayContaining(['detect', '--source', 'src/core/config.ts', '--redact']),
       undefined,
-      false,
       '.'
     )
   })
@@ -287,7 +286,6 @@ diff --git a/src/core/schema.ts b/src/core/schema.ts
       'gitleaks',
       expect.any(Array),
       undefined,
-      false,
       process.cwd()
     )
   })

@@ -44,6 +44,8 @@ Each specialist agent receives only the (sanitized) diff and its own system prom
 - **Node.js** v20.18.1+ (v24 recommended)
 - **Ollama** running locally at `http://localhost:11434`
 - **devstral:latest** model pulled in Ollama (`ollama pull devstral:latest`)
+- **git** v2.38+ (`git --version` shows yours). ACR does not read a repository with an older one, such as the 2.34
+  of Ubuntu 22.04. Only reviewing a saved diff with `--diff <file>` needs no git
 - Windows 11, macOS, or Linux
 
 ## Installation
@@ -60,6 +62,8 @@ ollama pull devstral:latest
 ```
 
 ## Quick Start
+
+For projects you did not write, read [Reviewing a project you do not trust](#reviewing-a-project-you-do-not-trust) first.
 
 ```bash
 cd your-project
@@ -105,6 +109,8 @@ Double-click to set up without opening a terminal:
 
 ## Cursor Integration (MCP)
 
+For projects you did not write, read [Reviewing a project you do not trust](#reviewing-a-project-you-do-not-trust) first.
+
 After installing globally, add this to `.cursor/mcp.json` in your project root (or copy from the `.cursor/mcp.json` already in this repo):
 
 ```json
@@ -148,6 +154,51 @@ list of absolute paths in the server's `env`:
 
 Unset (the default), any `repo_path` is allowed — unrestricted, matching prior behavior.
 
+## Reviewing a project you do not trust
+
+ACR does not pick its tools from the project, but it can only prevent that once it is running. How you
+start it matters too.
+
+On every system:
+
+- Clone the project yourself. A folder you were sent can bring git settings in `.git/config` that start
+  programs, with ACR as with any git command.
+- Start the installed `ai-review-agent`, not `npx` or an npm script. Those follow the project's settings, so
+  the project can decide which program starts.
+- `PATH` must not have empty or relative entries (such as `.`) or folders inside the project. The same goes
+  for `LD_LIBRARY_PATH` on Linux and `DYLD_LIBRARY_PATH` on macOS, if you set them. A `:` at the start or end,
+  or two in a row, makes an empty entry.
+- A version manager's shortcut on `PATH` may follow a version file in the project. ACR cannot see that.
+- Use the command line or the MCP server, not the VS Code extension: it comes with an older ACR that has none
+  of this protection.
+- Do not use `/ai-review`: Claude Code is then open in the project, and reads the project's own settings and
+  instructions.
+
+On Windows, the current folder is searched for programs before `PATH`, also when an installed command starts:
+
+- **Command line:** start ACR from a folder outside the project, with `--dir <project>`. That reviews the
+  changes to tracked files since the last commit, staged or not. To start it inside the project instead,
+  first run the command for your shell. It counts for that terminal tab only, and the one for the other shell
+  has no effect:
+  - `cmd.exe`: `set NoDefaultCurrentDirectoryInExePath=1`
+  - PowerShell: `$env:NoDefaultCurrentDirectoryInExePath = '1'`
+- **MCP server:** use the full path of the installed command, and set the variable in `env`. If the server
+  already has an `env`, add the variable there. `npm prefix -g` prints the folder; run it outside the
+  project. Put the entry in the settings of your user (for Cursor, `.cursor/mcp.json` in your home folder),
+  not in a file of the project:
+
+```json
+{
+  "mcpServers": {
+    "ai-review": {
+      "command": "C:\\Users\\you\\AppData\\Roaming\\npm\\ai-review-mcp.cmd",
+      "args": [],
+      "env": { "NoDefaultCurrentDirectoryInExePath": "1" }
+    }
+  }
+}
+```
+
 ## VS Code / Cursor Extension
 
 A dedicated extension runs the same agent swarm from the command palette -- findings appear as
@@ -156,6 +207,8 @@ built from source rather than distributed: see [`vscode-extension/README.md`](vs
 for the build and install steps. Requires Ollama running locally, same as the CLI.
 
 ## `/ai-review` in Claude Code
+
+For projects you did not write, read [Reviewing a project you do not trust](#reviewing-a-project-you-do-not-trust) first.
 
 Installing globally (`npm install -g ai-review-agent`, or via `setup.bat`/`setup.command`)
 automatically installs the `/ai-review` slash command for **every** Claude Code project, not just
@@ -169,13 +222,15 @@ auto-installs anything — you decide when to update.
 
 ## Usage
 
+For projects you did not write, read [Reviewing a project you do not trust](#reviewing-a-project-you-do-not-trust) first.
+
 ### CLI
 
 ```bash
 # Review staged changes (default)
 ai-review-agent
 
-# Review unstaged diff in a specific directory
+# Review all changes to tracked files in a specific directory
 ai-review-agent --dir /path/to/repo
 
 # Review a saved diff file
@@ -361,7 +416,10 @@ keep them:
 }
 ```
 
-**Optional dependencies (enhance specific agents):**
+**Optional dependencies (enhance specific agents):** install them outside the projects you review. ACR
+runs git, npm and these tools only from `PATH`, and ignores copies inside the project's repository. (On
+Windows it can also use the npm that came with its own Node.) If the project is your home folder, or part of a
+larger repository that also holds the tools, they count as inside.
 
 - **[gitleaks](https://github.com/gitleaks/gitleaks)** or **[trufflehog](https://github.com/trufflesecurity/trufflehog)** — improves SecretsAgent accuracy. Falls back to LLM-only if neither is installed.
 - **[lizard](https://github.com/terryyin/lizard)** (`pip install lizard`) — provides precise cyclomatic complexity metrics to ComplexityAgent. Falls back to LLM estimation if not installed.
@@ -460,7 +518,7 @@ Every `--format json` response includes a stable envelope:
 ```json
 {
   "schemaVersion": "ai-review-agent/v1",
-  "toolVersion": "2.0.0",
+  "toolVersion": "2.0.1",
   "profile": "change-review",
   "findings": [],
   "testFiles": [],

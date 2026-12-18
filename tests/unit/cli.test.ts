@@ -2,9 +2,24 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { ReviewResult } from '../../src/core/schema.js'
 
-// Mock child_process so tests never shell out to git
+// Mock child_process so tests never shell out to git. The question for git's version is answered here, so
+// that mockSpawnSync sees only the other calls.
+const { git, mockSpawnSync } = vi.hoisted(() => ({
+  git: { version: '' },
+  mockSpawnSync: vi.fn(),
+}))
 vi.mock('child_process', () => ({
-  spawnSync: vi.fn(),
+  spawnSync: (program: string, args: string[], options: object) =>
+    args[0] === '--version'
+      ? { status: 0, stdout: git.version }
+      : mockSpawnSync(program, args, options),
+}))
+
+// A fixed answer, so that the tests below also show that the tool is started by the path it was found
+// at. toolPath.test.ts covers the search.
+vi.mock('../../src/utils/toolPath.js', () => ({
+  findTool: vi.fn((name: string, project: string) => `/trusted for ${project}/${name}`),
+  toolEnv: vi.fn((project: string) => ({ PATH: `without ${project}` })),
 }))
 
 // Mock fs so tests can control diff file existence
@@ -102,17 +117,16 @@ vi.mock('../../src/core/config.js', () => ({
   }),
 }))
 
-import { spawnSync } from 'child_process'
 import { resolve } from 'path'
 import { SwarmRunner } from '../../src/core/runner.js'
 import { runChunked } from '../../src/core/chunkRunner.js'
 
-const mockSpawnSync = vi.mocked(spawnSync)
 const MockSwarmRunner = vi.mocked(SwarmRunner)
 const mockRunChunked = vi.mocked(runChunked)
 
 beforeEach(() => {
   vi.clearAllMocks()
+  git.version = 'git version 2.38.0'
   // Default: git returns a non-empty diff
   mockSpawnSync.mockReturnValue({
     stdout: '+ added line\n- removed line',
@@ -349,6 +363,38 @@ describe('CLI — argument parsing and output', () => {
     const parsed = JSON.parse(stdout.trim())
     expect(parsed).toHaveProperty('findings')
     expect(Array.isArray(parsed.findings)).toBe(true)
+  })
+
+  const SAFE = ['-c', 'safe.bareRepository=explicit']
+  it.each([
+    [[], '.', [...SAFE, '-C', '.', 'diff', '--staged']],
+    [['--dir', 'some/repo'], 'some/repo', [...SAFE, '-C', 'some/repo', 'diff', 'HEAD']],
+  ])('starts the git found outside the project (%j)', async (args, project, git) => {
+    await runCli(args)
+    expect(mockSpawnSync).toHaveBeenCalledWith(
+      `/trusted for ${project}/git`,
+      git,
+      expect.objectContaining({ env: { PATH: `without ${project}` } })
+    )
+  })
+
+  it.each([[[]], [['--dir', 'some/repo']]])(
+    'reads nothing from a git that is too old, and exits 4 (%j)',
+    async (args) => {
+      git.version = 'git version 2.37.9'
+      const { exitCode, stderr } = await runCli(args)
+      expect(exitCode).toBe(4) // STARTUP_FAILURE_EXIT_CODE
+      expect(stderr + '').toMatch(/2\.38 or newer.*2\.37\.9/)
+      expect(mockSpawnSync).not.toHaveBeenCalled()
+      expect(MockSwarmRunner).not.toHaveBeenCalled()
+    }
+  )
+
+  it('needs no git for --diff', async () => {
+    git.version = 'git version 2.37.9'
+    await runCli(['--diff', 'my.diff'])
+    expect(MockSwarmRunner).toHaveBeenCalled()
+    expect(mockSpawnSync).not.toHaveBeenCalled()
   })
 
   it('exits 1 and prints actionable error when no diff available', async () => {

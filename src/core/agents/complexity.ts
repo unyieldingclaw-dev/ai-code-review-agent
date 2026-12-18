@@ -37,7 +37,8 @@ Additional rules:
   }
 
   async run(input: ReviewInput, signal?: AbortSignal): Promise<Finding[]> {
-    const files = extractChangedFiles(input.diff)
+    // `./` so that lizard does not read a file name that starts with `-` as one of its options.
+    const files = extractChangedFiles(input.diff).map((f) => (f.startsWith('-') ? `./${f}` : f))
     if (files.length === 0) {
       // No new/modified files in diff — nothing to pass to lizard; fall back to LLM-only.
       return super.run(input, signal)
@@ -55,7 +56,7 @@ Additional rules:
     // process's own cwd -- without it, lizard silently resolved them against the wrong directory
     // whenever the caller pointed elsewhere (CLI --dir, MCP repo_path). Same bug already fixed
     // for SecretsAgent/DependenciesAgent's gitleaks/npm-audit calls.
-    const lizardOutput = await runTool('lizard', args, undefined, false, input.projectPath ?? '.')
+    const lizardOutput = await runTool('lizard', args, undefined, input.projectPath ?? '.')
     if (lizardOutput === null) {
       // lizard not found — LLM receives plain diff
       this.lastToolAvailability = 'unavailable-llm-fallback'

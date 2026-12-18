@@ -4,9 +4,24 @@ import { runReviewTool } from '../../../src/mcp/tool.js'
 import type { SpawnSyncReturns } from 'child_process'
 import { resolve, join } from 'path'
 
-// Mock child_process so tests never shell out
+// Mock child_process so tests never shell out. The question for git's version is answered here, so that
+// mockSpawnSync sees only the other calls.
+const { git, mockSpawnSync } = vi.hoisted(() => ({
+  git: { version: '' },
+  mockSpawnSync: vi.fn(),
+}))
 vi.mock('child_process', () => ({
-  spawnSync: vi.fn(),
+  spawnSync: (program: string, args: string[], options: object) =>
+    args[0] === '--version'
+      ? { status: 0, stdout: git.version }
+      : mockSpawnSync(program, args, options),
+}))
+
+// A fixed answer, so that the tests below also show that the tool is started by the path it was found
+// at. toolPath.test.ts covers the search.
+vi.mock('../../../src/utils/toolPath.js', () => ({
+  findTool: vi.fn((name: string, project: string) => `/trusted for ${project}/${name}`),
+  toolEnv: vi.fn((project: string) => ({ PATH: `without ${project}` })),
 }))
 
 // Mock SwarmRunner so tests never call Ollama
@@ -58,11 +73,9 @@ vi.mock('../../../src/core/config.js', () => ({
   }),
 }))
 
-import { spawnSync } from 'child_process'
-const mockSpawnSync = vi.mocked(spawnSync)
-
 beforeEach(() => {
   vi.clearAllMocks()
+  git.version = 'git version 2.38.0'
 })
 
 describe('runReviewTool', () => {
@@ -73,7 +86,7 @@ describe('runReviewTool', () => {
     } as unknown as SpawnSyncReturns<string>)
     await runReviewTool({})
     expect(mockSpawnSync).toHaveBeenCalledWith(
-      'git',
+      expect.stringMatching(/^\/trusted for .*\/git$/),
       expect.arrayContaining(['diff', '--cached']),
       expect.any(Object)
     )
@@ -105,16 +118,30 @@ describe('runReviewTool', () => {
     } as unknown as SpawnSyncReturns<string>)
     await runReviewTool({ repo_path: '/tmp/myrepo' })
     const _call = mockSpawnSync.mock.calls[0][1] as string[]
-    expect(mockSpawnSync.mock.calls[0][0]).toBe('git')
-    expect(mockSpawnSync.mock.calls[0][2]).toHaveProperty('encoding', 'utf-8')
+    expect(mockSpawnSync.mock.calls[0][0]).toBe(`/trusted for ${resolve('/tmp/myrepo')}/git`)
+    expect(mockSpawnSync.mock.calls[0][2]).toMatchObject({
+      encoding: 'utf-8',
+      env: { PATH: `without ${resolve('/tmp/myrepo')}` },
+    })
   })
 
-  it('returns error message when git command throws (not a repo)', async () => {
+  it('does not report a git that could not be started as nothing to review', async () => {
+    mockSpawnSync.mockReturnValue({ error: new Error('no git') } as never)
+    expect(await runReviewTool({})).toMatch(/no git/)
+  })
+
+  it('reads nothing from a git that is too old, and says so', async () => {
+    git.version = 'git version 2.37.9'
+    expect(await runReviewTool({})).toMatch(/2\.38 or newer.*2\.37\.9/)
+    expect(mockSpawnSync).not.toHaveBeenCalled()
+  })
+
+  it('returns an error message when git throws', async () => {
     mockSpawnSync.mockImplementation(() => {
       throw new Error('not a git repository')
     })
     const result = await runReviewTool({})
-    expect(result).toContain('Not a git repository')
+    expect(result).toContain('git could not read the changes in')
   })
 
   it('returns error message when Ollama is unreachable', async () => {
