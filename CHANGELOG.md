@@ -35,9 +35,14 @@ otherwise those of 2.0.0.
   that come with an older one, such as Ubuntu 22.04 (2.34) and Debian 11 (2.30). Reviewing a saved diff with
   `--diff <file>` needs no git and works as before.
 - ACR also stops for a subfolder that looks like a repository itself. Review such a project from its root.
-- Installing 2.0.1 replaces `/ai-review` in `~/.claude/commands`. If you turned npm install scripts off, or
-  copied the file into a project, replace it yourself. Contributors without an installed ACR must install or
-  link one to use `/ai-review`.
+- **Installing 2.0.1 does not always replace `/ai-review`.** `npm install -g` installs ACR. The package's
+  install script then replaces `/ai-review` in `~/.claude/commands`, but only if npm runs that script. npm 12
+  and newer block it by default and still report success (the output says "install scripts blocked"), and
+  `--ignore-scripts` skips it. The command from 2.0.0 or earlier then stays, and it still builds and starts
+  ACR from the open project. Replace it yourself after installing, as "`/ai-review` in Claude Code" in the
+  README shows for Windows, macOS and Linux; if you changed the file, save a copy first. If you copied the
+  file into a project, replace that copy too. Contributors without an installed ACR must install or link one
+  to use `/ai-review`.
 - A copy of a tool installed inside the project, for example in its `node_modules/.bin` or virtual
   environment, is no longer used and counts as not installed: the model looks instead, and
   `toolAvailability` says `unavailable-llm-fallback`. There is no replacement for git: if the only one is

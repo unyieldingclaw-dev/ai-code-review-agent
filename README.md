@@ -211,10 +211,31 @@ for the build and install steps. Requires Ollama running locally, same as the CL
 For projects you did not write, read [Reviewing a project you do not trust](#reviewing-a-project-you-do-not-trust) first.
 
 Installing globally (`npm install -g ai-review-agent`, or via `setup.bat`/`setup.command`)
-automatically installs the `/ai-review` slash command for **every** Claude Code project, not just
-this repo — a `postinstall` script copies it to `~/.claude/commands/ai-review.md`. Re-running
-`npm install -g ai-review-agent@latest` refreshes it automatically; there's nothing to copy by
-hand and nothing to keep in sync manually.
+installs ACR. The `/ai-review` slash command, for **every** Claude Code project, comes from a second
+step: the package's `postinstall` script copies it to `~/.claude/commands/ai-review.md`, replacing
+the one there. A successful install does not mean that this step ran:
+
+- npm 12 and newer block install scripts by default. The install still succeeds, and npm's output
+  says "install scripts blocked".
+- `npm install --ignore-scripts`, or `ignore-scripts=true` in your npm settings, skips it too.
+
+Then `/ai-review` is missing, or an older version stays in place. In those cases, after installing or
+upgrading, copy the command from the installed package yourself. This overwrites `ai-review.md` and
+nothing else; if you changed that file, save a copy somewhere else first.
+
+macOS and Linux:
+
+```bash
+mkdir -p ~/.claude/commands
+cp "$(npm root -g)/ai-review-agent/.claude/commands/ai-review.md" ~/.claude/commands/ai-review.md
+```
+
+Windows (PowerShell):
+
+```powershell
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\commands" | Out-Null
+Copy-Item "$(npm root -g)\ai-review-agent\.claude\commands\ai-review.md" "$env:USERPROFILE\.claude\commands\ai-review.md"
+```
 
 Every `ai-review-agent` run also checks (at most once every 7 days, asynchronously, never
 blocking) whether a newer version is available and prints a one-line reminder if so. It never
