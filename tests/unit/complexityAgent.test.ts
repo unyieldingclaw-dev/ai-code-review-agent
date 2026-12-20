@@ -77,7 +77,7 @@ describe('ComplexityAgent', () => {
     const provider = makeProvider('[]')
     const agent = new ComplexityAgent(provider, DEFAULT_CONFIG)
     await agent.run({ diff: DIFF_WITH_FILE })
-    expect(mockRunTool).toHaveBeenCalledWith('lizard', ['src/app.ts'], undefined, false, '.')
+    expect(mockRunTool).toHaveBeenCalledWith('lizard', ['src/app.ts'], undefined, '.')
     expect(provider.chat).toHaveBeenCalledOnce()
     // The LLM prompt content should include the lizard metrics
     const chatArgs = (provider.chat as ReturnType<typeof vi.fn>).mock.calls[0]
@@ -123,20 +123,20 @@ describe('ComplexityAgent', () => {
     const config = { ...DEFAULT_CONFIG, complexityThreshold: 20 }
     const agent = new ComplexityAgent(makeProvider('[]'), config)
     await agent.run({ diff: DIFF_WITH_FILE })
-    expect(mockRunTool).toHaveBeenCalledWith(
-      'lizard',
-      ['src/app.ts', '-C', '20'],
-      undefined,
-      false,
-      '.'
-    )
+    expect(mockRunTool).toHaveBeenCalledWith('lizard', ['src/app.ts', '-C', '20'], undefined, '.')
+  })
+
+  it('does not let a changed file whose name starts with - act as a lizard option', async () => {
+    const agent = new ComplexityAgent(makeProvider('[]'), DEFAULT_CONFIG)
+    await agent.run({ diff: DIFF_WITH_FILE.replaceAll('src/app.ts', '-onotes.txt') })
+    expect(mockRunTool).toHaveBeenCalledWith('lizard', ['./-onotes.txt'], undefined, '.')
   })
 
   it('does not pass -C when complexityThreshold is not configured, so lizard uses its own default', async () => {
     mockRunTool.mockResolvedValue('Function complexity: 15\n')
     const agent = new ComplexityAgent(makeProvider('[]'), DEFAULT_CONFIG)
     await agent.run({ diff: DIFF_WITH_FILE })
-    expect(mockRunTool).toHaveBeenCalledWith('lizard', ['src/app.ts'], undefined, false, '.')
+    expect(mockRunTool).toHaveBeenCalledWith('lizard', ['src/app.ts'], undefined, '.')
   })
 
   it('excludes deleted files (+++ /dev/null) from the file list passed to lizard', async () => {
@@ -151,7 +151,7 @@ ${DIFF_WITH_FILE}`
     mockRunTool.mockResolvedValue('Function complexity: 15\n')
     const agent = new ComplexityAgent(makeProvider('[]'), DEFAULT_CONFIG)
     await agent.run({ diff: diffWithDeletion })
-    expect(mockRunTool).toHaveBeenCalledWith('lizard', ['src/app.ts'], undefined, false, '.')
+    expect(mockRunTool).toHaveBeenCalledWith('lizard', ['src/app.ts'], undefined, '.')
   })
 
   it('passes projectPath through as cwd, so lizard resolves paths against the reviewed project instead of the process cwd', async () => {
@@ -165,7 +165,6 @@ ${DIFF_WITH_FILE}`
       'lizard',
       ['src/app.ts'],
       undefined,
-      false,
       '/some/other/project'
     )
   })

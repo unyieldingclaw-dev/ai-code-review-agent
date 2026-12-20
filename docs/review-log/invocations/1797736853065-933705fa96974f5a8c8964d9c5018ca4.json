@@ -1,0 +1,7 @@
+{
+  "type": "invocation",
+  "review": "change-review",
+  "started_at": "2026-12-20T03:20:53.065038+00:00",
+  "scope": "committed branch and ordered content patches",
+  "fingerprint": "v2 push 8bd2df179d85de441de33cc57b144a650e49e2c9 66b33582a766a171f119715c1e419d364ef377ed8afaa97f3df1731976c68103 f3364a8201c00e5cbfb6dc1ef4dde2ffae3b9c2e1555ed642969ac6e6e2770fb"
+}

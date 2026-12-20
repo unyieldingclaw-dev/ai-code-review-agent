@@ -28,12 +28,10 @@ export class DependenciesAgent extends BaseAgent {
       return []
     }
     if (input.projectPath) {
-      // shell:true is required for npm specifically (Node refuses to spawn .cmd/.bat files on
-      // Windows otherwise) -- safe here because these args are always this hardcoded literal
-      // array, never diff-derived content. cwd is required too: without it, npm audit runs
-      // against whatever package.json is in this process's own cwd, not the reviewed project
-      // (CLI --dir / MCP repo_path routinely differ from process.cwd()).
-      const output = await runTool('npm', ['audit', '--json'], undefined, true, input.projectPath)
+      // cwd is required: without it, npm audit runs against whatever package.json is in this
+      // process's own cwd, not the reviewed project (CLI --dir / MCP repo_path routinely differ
+      // from process.cwd()).
+      const output = await runTool('npm', ['audit', '--json'], undefined, input.projectPath)
       // WHY the shape check and not just `output !== null`: an unreachable registry makes
       // `npm audit --json` print a JSON error object to stdout and exit non-zero. runTool ignores
       // exit codes on purpose (npm audit exits non-zero on genuine findings too), so that error

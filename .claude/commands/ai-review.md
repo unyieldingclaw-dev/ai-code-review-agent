@@ -2,8 +2,7 @@
 description: Run a deep 15-agent local AI code review on the current diff using Ollama (devstral:latest). Reviews security, correctness, performance, design, dependencies, breaking changes, license compliance, adversarial patterns, integration risks, coverage, error-handling, observability, migration-safety, secrets, and complexity. Fully offline.
 allowed-tools:
   - Bash(ai-review-agent *)
-  - Bash(node dist/cli/index.js *)
-  - Bash(npm run build)
+  - Bash(command -v ai-review-agent)
   - Bash(git diff *)
   - Bash(git status *)
   - Bash(ollama list)
@@ -57,22 +56,18 @@ Run the 15-agent local AI code review swarm against the current working diff usi
 
    If this fails or returns an error, tell the user: "Ollama does not appear to be running. Start it with `ollama serve` and then re-run `/ai-review`." Stop here.
 
-2. **Build if needed.** If `dist/cli/index.js` doesn't exist, run:
+2. **Check ACR is installed.** Run:
 
    ```bash
-   npm run build
+   command -v ai-review-agent
    ```
+
+   If this prints nothing, tell the user: "ai-review-agent is not installed. Install it with `npm install -g ai-review-agent` and then re-run `/ai-review`." If it prints a path inside the current project, tell the user that this copy belongs to the project and that `/ai-review` needs the one installed globally. Stop here in both cases. Never build or start ACR from the project's own files instead: they may be what is under review.
 
 3. **Run the review.** Execute with the arguments the user provided (or defaults):
 
    ```bash
    ai-review-agent --format markdown
-   ```
-
-   If `ai-review-agent` is not installed globally, use:
-
-   ```bash
-   node dist/cli/index.js --format markdown
    ```
 
    Pass through any flags the user specified (`--agents`, `--model`, `--diff`, `--dir`, `--ignore`, `--max-lines`, `--no-sanitize`, etc.).

@@ -5,6 +5,59 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.0.1] — 2026-12-17 (security: a reviewed project could start programs of its own)
+
+**Upgrade before you review a project you did not write.** 2.0.0 and all earlier versions are affected.
+
+**ACR now needs git 2.38 or newer**, which 2.0.0 did not. Exit codes, options, findings and the JSON output are
+otherwise those of 2.0.0.
+
+### Security
+
+- **A project under review could make ACR run a program it chose, with your rights.** On Windows this applied
+  to git, gitleaks, lizard and npm. On every platform it applied to what npm audit itself starts. ACR now runs
+  these tools only from `PATH` folders outside the project's repository, and lets npm start no other program,
+  which an audit does not need. `PATH` entries that are relative, inside the repository or impossible to
+  resolve are left out, also for the programs the tools start. The same goes for `LD_LIBRARY_PATH`,
+  `DYLD_*PATH`, `PYTHONPATH` and `NODE_PATH`.
+- **In a subfolder of a repository, git could use settings that came with the project.** They can name programs
+  too. ACR now turns that off, which only git 2.38 and newer can do.
+- **A changed file's name could act as a lizard option** and make lizard write over another file.
+- **The `/ai-review` command for Claude Code no longer builds or starts ACR from the open project.** It did so
+  when ACR seemed to be missing. It now uses the installed ACR, or says that there is none and stops.
+
+**Consumer notes:**
+
+- ACR cannot protect its own start. For a project you do not trust, follow "Reviewing a project you do not
+  trust" in the README. On Windows, the installed command alone is not enough.
+- **With git before 2.38, or one that does not say its version, ACR no longer reads any repository.** The command
+  line stops with exit code 4 and says so, and the MCP tool answers the same in text. Update git first on systems
+  that come with an older one, such as Ubuntu 22.04 (2.34) and Debian 11 (2.30). Reviewing a saved diff with
+  `--diff <file>` needs no git and works as before.
+- ACR also stops for a subfolder that looks like a repository itself. Review such a project from its root.
+- **Installing 2.0.1 does not always replace `/ai-review`.** `npm install -g` installs ACR. The package's
+  install script then replaces `/ai-review` in `~/.claude/commands`, but only if npm runs that script. npm 12
+  and newer block it by default and still report success (the output says "install scripts blocked"), and
+  `--ignore-scripts` skips it. The command from 2.0.0 or earlier then stays, and it still builds and starts
+  ACR from the open project. Replace it yourself after installing, as "`/ai-review` in Claude Code" in the
+  README shows for Windows, macOS and Linux; if you changed the file, save a copy first. If you copied the
+  file into a project, replace that copy too. Contributors without an installed ACR must install or link one
+  to use `/ai-review`.
+- A copy of a tool installed inside the project, for example in its `node_modules/.bin` or virtual
+  environment, is no longer used and counts as not installed: the model looks instead, and
+  `toolAvailability` says `unavailable-llm-fallback`. There is no replacement for git: if the only one is
+  inside the project, ACR stops with an error. A pipeline that keeps gitleaks inside the reviewed
+  project must move it out. A git filter program inside the project is no longer found either.
+- On Windows ACR starts npm itself and not the `npm` command: the first npm in a `PATH` folder, usually the
+  one that came with Node, also if `npm install -g npm` installed a newer one. If there is none, it is the npm
+  next to the Node that runs ACR.
+- The model looks instead of npm audit, as it does whenever the audit gives no report, if there is only an
+  `npm` command without npm itself (Windows), if the Node that runs npm is older than 18.18, or if `npm` on
+  `PATH` is a Node script that starts the real npm (Linux and macOS).
+- The MCP tool now says so when git could not be started or its output could not be read, for example because
+  the changes are larger than 50 MB. It used to answer "No staged changes found".
+- The VS Code extension is not part of this package and still comes with ACR 1.15.0, which is affected.
+
 ## [2.0.0] — 2026-12-14 (tool findings kept, partial reviews say so, Node 20.18.1 required)
 
 **Upgrading from 1.15.0:**

@@ -53,6 +53,9 @@ that file pinned against its 150-line cap.
 - `SecretsAgent`/`DependenciesAgent` use gitleaks/`npm audit` directly when available, skipping the
   LLM entirely; `ReviewResult.toolAvailability` surfaces degraded and partial runs (markdown, SARIF,
   and MCP), merged across chunks rather than last-chunk-wins
+- ACR's own code in `src/` starts programs only through `runTool` and `runGit` (`src/utils/shell.ts`), which
+  look for the program outside the project (`src/utils/toolPath.ts`) and keep git and npm from starting one the
+  project names. A test enforces that `src/` starts programs nowhere else
 - **GitHub repo**: https://github.com/unyieldingclaw-dev/ai-code-review-agent
 - **npm**: `ai-review-agent@1.15.0` via Trusted Publishing (OIDC), SLSA v1 provenance attached;
   `main` has unreleased fixes since `v1.15.0` (`git log v1.15.0..main -- src`).

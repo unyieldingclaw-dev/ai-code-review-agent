@@ -22,6 +22,17 @@ lineage: []
 > [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md) and
 > [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md).
 
+## 🔧 Release 2.0.1 prepared (2026-12-16): security patch for 2.0.0
+
+A reviewed project could choose programs that ACR, or npm audit, starts: `CHANGELOG.md`, 2.0.1. Based on
+2.0.0 alone, so nothing else from later work is in it; the same correction exists on the branch of the next
+major version, which must be brought together with this one. Only here, because 2.x reviews a subfolder of a
+repository and the next version refuses to: `repositoryOf` in `src/utils/toolPath.ts`, and in `runGit` the
+`safe.bareRepository` setting, with git 2.38 as the minimum (the owner's decision, 2026-12-17: no support for
+older versions). Also only here: `/ai-review` without its build step.
+npm has it only once `v2.0.1` is tagged from `main` and the Release workflow passes. **Open:** the VS Code
+extension stays pinned to 1.15.0, which is affected.
+
 ## 🔧 Release 2.0.0 prepared (2026-12-14)
 
 First release since 1.15.0; contents and consumer effects are in `CHANGELOG.md`. Major because

@@ -1,11 +1,11 @@
 // src/mcp/tool.ts
-import { spawnSync } from 'child_process'
 import { resolve } from 'path'
 import { SwarmRunner } from '../core/runner.js'
 import { loadConfig, DEFAULT_CONFIG } from '../core/config.js'
 import { OllamaProvider } from '../core/llm/ollamaProvider.js'
 import { formatMcpOutput } from './formatter.js'
 import { isPathWithin } from '../core/filePath.js'
+import { runGit } from '../utils/shell.js'
 import type { AgentName } from '../core/schema.js'
 
 // WHY here and not inline in server.ts: server.ts has top-level side effects (connects a real
@@ -29,11 +29,9 @@ export interface ReviewToolParams {
 }
 
 function gitSync(cwd: string, args: string[]): string {
-  const result = spawnSync('git', ['-C', cwd, ...args], {
-    encoding: 'utf-8',
-    maxBuffer: 50 * 1024 * 1024,
-  })
-  if (result.error || result.status !== 0) return ''
+  const result = runGit(cwd, args)
+  if (result.error) throw result.error
+  if (result.status !== 0) return ''
   return result.stdout
 }
 
@@ -74,8 +72,8 @@ export async function runReviewTool(params: ReviewToolParams): Promise<string> {
     if (!diff.trim()) {
       diff = gitSync(repoPath, ['diff', 'HEAD'])
     }
-  } catch {
-    return `## AI Code Review\n\nNot a git repository: \`${repoPath}\`.`
+  } catch (err) {
+    return `## AI Code Review\n\ngit could not read the changes in \`${repoPath}\`: ${(err as Error).message}`
   }
 
   if (!diff.trim()) {

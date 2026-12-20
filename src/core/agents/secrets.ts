@@ -68,7 +68,6 @@ export class SecretsAgent extends BaseAgent {
             '--redact',
           ],
           undefined,
-          false,
           projectPath
         )
         if (output === null) {
