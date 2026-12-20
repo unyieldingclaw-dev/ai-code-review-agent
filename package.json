@@ -49,7 +49,6 @@
     "diagnose:truncation": "tsx calibration/responseTruncationDiagnostic.ts",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test:extension": "npm --prefix vscode-extension test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint:eslint": "eslint src/ tests/",

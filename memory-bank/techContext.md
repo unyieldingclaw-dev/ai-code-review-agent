@@ -7,7 +7,7 @@ tags:
   - stack/backend
   - stack/frontend
   - env/tools
-last-reviewed: 2026-12-07
+last-reviewed: 2026-12-20
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -16,7 +16,7 @@ lineage: []
 
 # Technical Context & Stack
 
-**Last Updated**: 2026-12-07
+**Last Updated**: 2026-12-20
 
 ## Development Environment
 
@@ -191,9 +191,8 @@ Key Source Files, Plan & Spec Documents and Shipped Capabilities moved to
 [`docs/architecture/codebase-inventory.md`](../docs/architecture/codebase-inventory.md) on
 2026-12-07. **Read it when you need a source file's role, a plan or spec document, what has
 shipped, or the npm release and Trusted Publishing setup.** For CLI flags, `README.md`'s Usage
-table is authoritative. The open call below stays here so every session sees it:
+table is authoritative.
 
-- **VS Code extension has no distribution channel — an open product call, not a task.** No release
-  has ever carried a `.vsix`, `release.yml` has no upload step, and Marketplace publish is
-  explicitly DEFERRED. #68 documented the truth (build from source) rather than choosing, so docs
-  match reality either way and nothing degrades while this sits.
+- **The VS Code extension was retired on 2026-12-20** (owner's decision): never published, affected by
+  the 2.0.1 security problem, no consumer. The CHANGELOG entry "The VS Code extension is retired" says what was
+  removed.

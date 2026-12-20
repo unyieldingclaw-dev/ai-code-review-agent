@@ -110,8 +110,8 @@ export function formatGithubAnnotations(result: ReviewResult): string {
   // Escaped for the same reason finding text is (see escapeAnnotationValue): an agent name is
   // internal and safe today, but these lines are the only ones in this file that bypassed the
   // escaper, and that is a difference worth not having.
-  // `notRun > 0` rather than merely `agentsPlanned !== undefined`, matching the guard the CLI, MCP
-  // and VS Code surfaces already use. This surface had the subtraction without the guard, so a
+  // `notRun > 0` rather than merely `agentsPlanned !== undefined`, matching the guard the CLI and MCP
+  // surfaces already use. This surface had the subtraction without the guard, so a
   // denominator below the numerator would have printed a NEGATIVE "agents never ran" count into a
   // PR annotation. chunkRunner now floors agentsPlanned so that cannot arise, but the two defences
   // are independent on purpose: this file also renders results it did not produce, including

@@ -34,7 +34,7 @@ The following earlier SVG vector adaptations and derived PNG exports from PR #10
 
 ## VS Code extension
 
-`vscode-extension/package.json` has no `icon` field and no branding assets were modified there; any extension Marketplace icon packaging remains a separate follow-up.
+The VS Code extension was retired on 2026-12-20 and never carried branding assets.
 
 Palette: navy `#020B22`, electric blue `#086BFF`, cyan `#05ECF7`, mint `#00E8C4` and (ACR diff) coral `#FF496A`.
 
