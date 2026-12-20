@@ -169,8 +169,8 @@ On every system:
   for `LD_LIBRARY_PATH` on Linux and `DYLD_LIBRARY_PATH` on macOS, if you set them. A `:` at the start or end,
   or two in a row, makes an empty entry.
 - A version manager's shortcut on `PATH` may follow a version file in the project. ACR cannot see that.
-- Use the command line or the MCP server, not the VS Code extension: it comes with an older ACR that has none
-  of this protection.
+- Use the command line or the MCP server. The VS Code extension this repository used to hold is retired: it
+  comes with an older ACR that has none of this protection, so uninstall it if you built or installed it.
 - Do not use `/ai-review`: Claude Code is then open in the project, and reads the project's own settings and
   instructions.
 
@@ -198,13 +198,6 @@ On Windows, the current folder is searched for programs before `PATH`, also when
   }
 }
 ```
-
-## VS Code / Cursor Extension
-
-A dedicated extension runs the same agent swarm from the command palette -- findings appear as
-inline editor squiggles (Problems panel) plus a full markdown report in the Output panel. It is
-built from source rather than distributed: see [`vscode-extension/README.md`](vscode-extension/README.md)
-for the build and install steps. Requires Ollama running locally, same as the CLI.
 
 ## `/ai-review` in Claude Code
 
@@ -627,7 +620,6 @@ Every `--format json` response includes a stable envelope:
 ```bash
 npm run check                           # full local gate: tests + typecheck + build + format check + eslint
 npm test                                # unit tests only — no Ollama needed
-npm run test:extension                  # VS Code extension tests (40 passing)
 npm run typecheck                       # 0 TypeScript errors
 npm run build                           # compile to dist/
 INTEGRATION=1 npm run test:integration  # e2e pipeline — requires Ollama + devstral

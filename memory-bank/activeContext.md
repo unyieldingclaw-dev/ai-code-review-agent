@@ -7,7 +7,7 @@ tags:
   - session/focus
   - session/blockers
   - session/next-steps
-last-reviewed: 2026-12-07
+last-reviewed: 2026-12-20
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -16,9 +16,12 @@ lineage: []
 
 # Active Context - Current State
 
-**Last Updated**: 2026-12-07
+**Last Updated**: 2026-12-20
 
 ## Current Focus
+
+**2.0.1 is released and operational, and the VS Code extension is retired (2026-12-20).** `progress.md`
+has detail. Pending after this merges: correct advisory GHSA-395g-jcvj-2m27 and the v2.0.1 release notes.
 
 **Retired the self-hosted runner `mizzo-local` (2026-11-09).** A public repo should not dispatch jobs
 to the owner's laptop, and the `review.yml` `if:` guard can be bypassed from a fork (`pull_request`
@@ -80,9 +83,8 @@ not what this session is doing, and it was the bulk of this file.
 
 ## Next Steps
 
-- **`filteredFiles`/`policy` — merged in `#84`.** `review.yml` and `vscode-extension` are the fifth
-  and sixth surfaces, still not covered; `#83`'s `scripts/reviewIncompleteness.cjs` they'd need is
-  in `main` now, so this can proceed without duplicating that module. Not started.
+- **`filteredFiles`/`policy` — merged in `#84`.** `review.yml` is the fifth surface, still not covered
+  (`vscode-extension` retired); `#83`'s `scripts/reviewIncompleteness.cjs` is in `main`. Not started.
 - **Fast-follow candidate, not started: share one `skippedAgents(result)` helper across the 4
   formatters** instead of each reimplementing `policy?.agentsSkipped.length > 0` — found by #84's
   final change-review (Medium, non-blocking). Same session, decouple the "N files withheld" test
@@ -138,7 +140,7 @@ four merged 2026-09-26 PR branches are gone from the remote (`git ls-remote`, 20
 long-retained orphan branches remain (`chore/agent-calibration`, `claude/plan-overview-4dg42o`) —
 containment unproven, so both stay. **The `main` hash is deliberately not recorded here** — read it
 from `git log`; two prior PRs tried to keep it current and each went stale the moment it merged,
-since a memory-bank PR moves the very commit it names. `v1.15.0` tagged at `6e2ed34` and published;
+since a memory-bank PR moves the very commit it names. `v2.0.1` tagged at `66b996b` and published;
 that tag hash **is** recorded, because a release tag is immutable and a branch tip is not. Commands
 are in `techContext.md`; `npm run check` covers typecheck/build/format/lint/test in one pass. **This
 working directory is shared with concurrent peer Claude sessions**: do not assume you are the only

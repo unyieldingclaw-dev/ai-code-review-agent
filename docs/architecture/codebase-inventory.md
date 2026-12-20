@@ -4,7 +4,7 @@ Moved from `memory-bank/techContext.md` on 2026-12-07 (PR 3 of the startup-conte
 the context every session loads; that file keeps a pointer in its "Codebase Inventory" section. The
 text moved word for word except one heading level, and four lines found stale when it moved were
 corrected: the `runner.ts` timeout row, the CLI flag list, the calibration pointer and the npm
-line. The VS Code distribution bullet, an open product call, stayed in `techContext.md`. Read this
+line. The VS Code distribution bullet stayed in `techContext.md`; it now records the 2026-12-20 retirement. Read this
 when you need a source file's role, a plan or spec document, what has shipped, or the npm release
 and Trusted Publishing setup. **For CLI flags, `README.md`'s Usage table is authoritative.** This
 file has no review cycle: the version-bound facts below (agent count, lint warnings, npm version)
@@ -21,7 +21,6 @@ are as of the move, so re-verify them at their source before relying on them.
 | `src/core/agents/base.ts`        | BaseAgent abstract class + 4-stage JSON parse                               |
 | `src/core/parsing.ts`            | `validateAndNormalizeFindings()`, split out of BaseAgent (SRP)              |
 | `src/core/contextLoader.ts`      | Memory-bank context; warns on stderr when `nomic-embed-text` is unavailable |
-| `vscode-extension/src/runner.ts` | Subprocess driver; wall-clock timeout from `calculateSubprocessTimeoutMs`   |
 
 ## Plan & Spec Documents
 

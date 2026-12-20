@@ -433,10 +433,9 @@ export interface AgentProgressEvent {
 // others, `locationCheck` missed SARIF and MCP, and `earlyExit` reached none at all. Four copies
 // of a predicate is four places a fifth incompleteness cause has to be remembered.
 //
-// Two consumers deliberately do NOT use these and keep their own copies, both for hard reasons
-// rather than convenience: `scripts/reviewIncompleteness.cjs` must be CommonJS because
-// actions/github-script and `node -e` can only `require`, and `vscode-extension` is a separate
-// package that cannot import from this one. Those are the only two, and each says so in place.
+// One consumer deliberately does NOT use these and keeps its own copy, for a hard reason rather
+// than convenience: `scripts/reviewIncompleteness.cjs` must be CommonJS because
+// actions/github-script and `node -e` can only `require`. It is the only one, and says so in place.
 
 /** Agents that actually ran. `agentStatus` is written only for agents the runner started. */
 export function agentsRanCount(result: ReviewResult): number {

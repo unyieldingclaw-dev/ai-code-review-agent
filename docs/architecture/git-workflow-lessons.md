@@ -13,14 +13,14 @@ field.
   reopened nor retargeted** — open a fresh PR on `main` and merge `main` in.
 - **A stacked PR never runs `test`** — `ci.yml` fires on `pull_request: branches: [main]` only, so
   green on one means the check never ran, not that it passed.
-- **A new `Finding`/`ReviewResult` field must reach every surface that renders a verdict — SIX,
+- **A new `Finding`/`ReviewResult` field must reach every surface that renders a verdict — FIVE,
   and the count is the point.** Four formatters (`cli/formatter.ts`,
-  `cli/formatters/{sarif,githubAnnotations}.ts`, `mcp/formatter.ts`) plus two that are **not**
-  formatters and were therefore invisible to this rule's own earlier wording: `review.yml`, which
-  renders the PR comment and the Step Summary from two hand-written inline scripts, and
-  `vscode-extension`, a separate package holding its own copy of the envelope. Check MCP first
-  (its reader is an LLM with no terminal to cross-check) and remember the workflow renderer is the
-  highest-visibility of the six. Which fields missed which surfaces:
+  `cli/formatters/{sarif,githubAnnotations}.ts`, `mcp/formatter.ts`) plus one that is **not** a
+  formatter and was therefore invisible to this rule's own earlier wording: `review.yml`, which
+  renders the PR comment and the Step Summary from two hand-written inline scripts. (A sixth,
+  `vscode-extension`, held its own copy of the envelope until it was retired on 2026-12-20.)
+  Check MCP first (its reader is an LLM with no terminal to cross-check) and remember the workflow
+  renderer is the highest-visibility of the five. Which fields missed which surfaces:
   [the systemPatterns archive](../archive/systemPatterns-2026-07-to-2026-10-history.md).
 - **Release tagging: tag only after the release PR merges, verify the version first, and re-check
   a cleanup command against current state before re-running it** (2026-08-27, three incidents).

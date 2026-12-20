@@ -7,7 +7,7 @@ tags:
   - work/completed
   - work/in-progress
   - work/backlog
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-20
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -16,13 +16,28 @@ lineage: []
 
 # Progress Tracker
 
-**Last Updated**: 2026-12-14
+**Last Updated**: 2026-12-20
 
 > Older completed work lives in
 > [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md) and
 > [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md).
 
-## 🔧 Release 2.0.1 prepared (2026-12-16): security patch for 2.0.0
+## ✅ VS Code extension retired (2026-12-20)
+
+Owner's decision after the 2.0.1 release: it was never on the Marketplace, Open VSX or a release, no local
+install or consumer existed, and both its forms are affected (the committed `.vsix` bundled ACR 1.1.0, a source
+build 1.15.0). `vscode-extension/`, `test:extension` and the release workflow's extension step are removed;
+history and old release archives keep them. Shared code was untouched: the extension imported nothing from
+`src/` and nothing imported it. The advisory and the v2.0.1 release notes are corrected after the merge.
+
+## ✅ Release 2.0.1 published and accepted (2026-12-20): security patch for 2.0.0
+
+Tag `v2.0.1` at `66b996b` (#133); npm `latest`, package byte-identical to the reviewed candidate, provenance
+naming the tag and commit. Advisory GHSA-395g-jcvj-2m27, High (CVSS 3.1 7.8); every version below 2.0.1
+(0.3.0-2.0.0, 25) deprecated by the owner. Accepted 2026-12-20 as the operational install: npm global with
+`--ignore-scripts`, then `/ai-review` copied by hand (npm 12 blocks install scripts; check the command file's
+hash, not the install). The pre-push evidence gate admits an approving whole-branch record only in a
+record-only commit right after the reviewed head; the first push was refused for that and the branch rebuilt.
 
 A reviewed project could choose programs that ACR, or npm audit, starts: `CHANGELOG.md`, 2.0.1. Based on
 2.0.0 alone, so nothing else from later work is in it; the same correction exists on the branch of the next
@@ -30,19 +45,13 @@ major version, which must be brought together with this one. Only here, because 
 repository and the next version refuses to: `repositoryOf` in `src/utils/toolPath.ts`, and in `runGit` the
 `safe.bareRepository` setting, with git 2.38 as the minimum (the owner's decision, 2026-12-17: no support for
 older versions). Also only here: `/ai-review` without its build step.
-npm has it only once `v2.0.1` is tagged from `main` and the Release workflow passes. **Open:** the VS Code
-extension stays pinned to 1.15.0, which is affected.
 
-## 🔧 Release 2.0.0 prepared (2026-12-14)
+## ✅ Release 2.0.0 published (2026-12-14), operational 2026-12-15 until 2.0.1
 
 First release since 1.15.0; contents and consumer effects are in `CHANGELOG.md`. Major because
 `undici` 7 needs Node 20.18.1, which `^1` ranges would otherwise deliver to Node 18 users. npm has it
-only once `v2.0.0` is tagged from `main` and the Release workflow passes: check
-`npm view ai-review-agent version`, not this entry. **The linked `ai-review-agent` reads its version
-from `package.json` at run time**, so a checkout that moves to the release reports 2.0.0 while
-`dist/` is still old; rebuild straight after updating it. **Open:** the lockfile's production advisories
-(on 2026-12-14 fresh npm installs resolved past them; this checkout does not); the VS Code extension
-stays pinned to 1.15.0.
+from the tag; the operational ACR has been the npm package since 2026-12-15, never `npm link`. **Open:** the
+lockfile's production advisories (on 2026-12-14 fresh npm installs resolved past them; this checkout does not).
 
 ## ✅ Genuine npm-audit findings no longer discarded (2026-12-13): merged as #131 (`d6608f5`)
 
@@ -215,7 +224,7 @@ holding it in the volatile file was costing the headroom that file most needs.
   evidence is not at its cited `file:line`, on all four **formatters** — which is four of the SIX
   surfaces that render a verdict. Verified 2026-08-31: `locationCheck` and `toolAvailability` each
   appear in all four formatters and **zero times** in `.github/workflows/review.yml` or
-  `vscode-extension/src/`. So a misplaced-evidence finding is flagged on four surfaces and silently
+  `vscode-extension/src/` (retired 2026-12-20). So a misplaced-evidence finding is flagged on four surfaces and silently
   unflagged on the PR comment, which is the most-read of them. Not fixed; recorded because the
   six-surface rule in `systemPatterns.md` makes it visible for the first time.
 - **Four hallucination classes have deterministic backstops rather than prompt wording**, because

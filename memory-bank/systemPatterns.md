@@ -94,7 +94,7 @@ parse attempt.
 
 `ai-review` on a diff → `SwarmRunner` pings Ollama (fail fast) → each specialist gets the diff plus
 its own system prompt → `OllamaProvider`, think-tag strip, 4-stage parse → `Orchestrator` dedups,
-caps, escalates cross-references → renderers (all six — see the formatter rule below).
+caps, escalates cross-references → renderers (all five — see the formatter rule below).
 
 ## Git & Version Control
 
@@ -161,7 +161,7 @@ pre-1.3.0 substring matcher:
 
 ### Stacked PRs, and Fields That Must Reach Every Formatter (learned 2026-08-26)
 
-Stacked-PR and branch-cleanup hazards, the six surfaces a new `Finding`/`ReviewResult` field must
+Stacked-PR and branch-cleanup hazards, the five surfaces a new `Finding`/`ReviewResult` field must
 reach, release tagging, the `gh pr merge` denial and the single-slot contract file. **Read it
 before stacking PRs, tagging a release, cleaning up branches, or adding a `Finding` or
 `ReviewResult` field:**
