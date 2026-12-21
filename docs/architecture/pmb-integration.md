@@ -157,22 +157,24 @@ notice", which holds only if that CI lives at the same path. Ours is `ci.yml`, s
 simply did not have the file. The two gates are not reconciled yet: until they are, the "enforced by
 CI" rule in `README.md` names only `ci.yml`'s.
 
-**And the never-copy case splits one decision across two files.** PMB's `2052c3c` changed both
+**And the never-copy case split one decision across two files.** PMB's `2052c3c` changed both
 `PMB:templates/cursor/rules/memory-bank.mdc` and `PMB:templates/standards/MEMORY-BANK.md`, which
-carry the **same** decision — the Cursor handoff threshold 80% → 40% _and_ its reasoning. In our
-tree today:
+carry the **same** decision — the Cursor handoff threshold 80% → 40% _and_ its reasoning. Observed
+in our tree on 2026-08-28, before any upgrade carried it:
 
-- `ours:.cursor/rules/memory-bank.mdc:51` says 80% — `TEMPLATE_OWNED`, so it **will be overwritten**.
+- `ours:.cursor/rules/memory-bank.mdc` said 80% — `TEMPLATE_OWNED`, so an upgrade **would overwrite** it.
 - `ours:standards/MEMORY-BANK.md`, "Implications for Handoff Thresholds" and the Handoff Protocol
-  trigger list, says Cursor 80% and justifies it with "rules re-inject on every response; 80% is
-  safe" — `ADVISORY_CREATE` and present, so it **will not be touched**. (Cited by section, not line:
-  editing this file shifts its own line numbers, which is how the citation here first went stale.)
+  trigger list, said Cursor 80% and justified it with "rules re-inject on every response; 80% is
+  safe" — `ADVISORY_CREATE` and present, so an upgrade **would not touch** it. (Cited by section, not
+  line: editing this file shifts its own line numbers, which is how the citation here first went stale.)
 
-So the number arrives without its justification, and the surviving justification is the one PMB has
-retired ("do not re-derive a Cursor-specific number from rule-persistence behaviour"). **If you
-reconcile only one file, reconcile `ours:standards/MEMORY-BANK.md`** — the reasoning lives there; the
-`.mdc` only points at it. A third file, `ours:memory-bank/README.md`, also carries a stale 80% and is
-in **neither** ownership array, so no upgrade will ever reach it.
+The risk was that the number would arrive without its justification, leaving the one PMB has retired
+("do not re-derive a Cursor-specific number from rule-persistence behaviour"). **The lesson stands: a
+decision split across a `TEMPLATE_OWNED` and an `ADVISORY_CREATE` file can arrive half-applied, so
+reconcile the file that holds the reasoning.** Current state: #109 (PMB 1.3.0, 2026-11-28) brought
+both files to 40% with the new reasoning. A third file, `ours:memory-bank/README.md`, is in **neither**
+ownership array, so no upgrade will ever reach it; it said 80% until 2026-12-20 and now points at
+`AGENTS.md`.
 
 **The procedure, when the tag exists** (not the route #109 used; see the top of this file). Two
 repos, and the `cd` paths are load-bearing — giving a cross-repo command without one sent the user

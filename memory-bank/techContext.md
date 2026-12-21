@@ -130,14 +130,15 @@ npm run calibrate                     # calibration suite (requires Ollama)
 daemon: Ollama reads the variable at startup, so exporting it in a shell does nothing to a server
 already running.
 
-**`ai-review-agent` on PATH is an `npm link` symlink to this working tree, not the registry build.**
-Anything concluded about "what consumers get" from the local binary is a statement about
-uncommitted local code. To reason about the published package, `npm pack ai-review-agent@X` and
-inspect the tarball. This is also why a git worktree is the wrong workspace for a change the PMB
-peer will exercise — the symlink points at the main tree, so a worktree build never reaches it.
+**`ai-review-agent` on PATH is the registry package, installed globally with npm** (2.0.1 since 2026-12-20:
+`--ignore-scripts`, then `/ai-review` copied by hand; `progress.md` has the acceptance). It is not this working
+tree, so a local build reaches it only through a deliberate reinstall; never `npm link` this checkout, which would
+replace the operational install. To reason about a published version, `npm pack ai-review-agent@X` and inspect the
+tarball.
 
-Treat any version-attributed measurement taken through the linked binary as unattributed until
-re-taken.
+Until 2026-12-15 it was an `npm link` symlink to this working tree. A measurement taken through it ran this tree's
+build: that executable identity is established, but which commit was built is not, since `--version` does not show
+it. Attribute such a measurement to a version only where a record (a commit, a preserved build) establishes it.
 
 ### PMB integration — `mb upgrade`, PMB-owned files, Job 7 exit codes
 

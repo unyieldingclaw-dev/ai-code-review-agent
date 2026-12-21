@@ -20,8 +20,7 @@ lineage: []
 
 ## Current Focus
 
-**2.0.1 is released and operational, and the VS Code extension is retired (2026-12-20).** `progress.md`
-has detail. Pending after this merges: correct advisory GHSA-395g-jcvj-2m27 and the v2.0.1 release notes.
+**2.0.1 is operational; the VS Code extension is retired and disclosed (2026-12-20).** Detail: `progress.md`.
 
 **Retired the self-hosted runner `mizzo-local` (2026-11-09).** A public repo should not dispatch jobs
 to the owner's laptop, and the `review.yml` `if:` guard can be bypassed from a fork (`pull_request`

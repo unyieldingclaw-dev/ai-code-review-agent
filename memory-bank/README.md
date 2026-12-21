@@ -32,12 +32,7 @@ The AI reads all files in this directory at the start of every conversation, ens
 
 ### When Context Fills Up
 
-At 80% context, type "Handoff" and the AI will:
-
-1. Create `handoff.md` in project root
-2. Stop working
-3. You start a new chat
-4. New AI reads `handoff.md` and continues
+At 40% context, or when you type "Handoff", the AI follows the Handoff Protocol in `AGENTS.md`.
 
 ### Quick Commands
 

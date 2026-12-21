@@ -10,10 +10,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The VS Code extension is retired.** `vscode-extension/` is removed, with the `test:extension` script and
   the extension test step of the release workflow. The extension was never published to the VS Code
   Marketplace or Open VSX, and no GitHub release carried it. It is affected by the security problem fixed in
-  2.0.1, in both forms it had: the prebuilt `vscode-extension/ai-review-agent-0.6.0.vsix` committed here in June
-  2026 bundles ACR 1.1.0, and a build from its source bundles ACR 1.15.0. If you installed it, uninstall it.
-  The repository's history and the source archives of earlier releases, including v2.0.1, still contain both.
-  The npm package does not change: it never contained the extension.
+  2.0.1, in both forms it had: the prebuilt `vscode-extension/ai-review-agent-0.6.0.vsix` bundles ACR 1.1.0, and a
+  build from its source bundles ACR 1.15.0 (an older affected version from tags before v2.0.0). If you installed it,
+  uninstall it. The repository's history and the source archives of earlier releases still contain it: the source
+  from v0.4.0 and the prebuilt file from v1.2.0, both through v2.0.1. Runtime behaviour does not change: the npm
+  package never contained the extension, and its content differs only in the README, one `package.json` script, and
+  comments in two compiled files and their source maps.
 
 ## [2.0.1] — 2026-12-17 (security: a reviewed project could start programs of its own)
 
