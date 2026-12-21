@@ -28,7 +28,8 @@ Owner's decision after the 2.0.1 release: it was never on the Marketplace, Open 
 install or consumer existed, and both its forms are affected (the committed `.vsix` bundled ACR 1.1.0, a source
 build 1.15.0). `vscode-extension/`, `test:extension` and the release workflow's extension step are removed;
 history and old release archives keep them. Shared code was untouched: the extension imported nothing from
-`src/` and nothing imported it. The advisory and the v2.0.1 release notes are corrected after the merge.
+`src/` and nothing imported it. Merged as #134 (`d5e5461`); the advisory and the v2.0.1 release notes were then
+corrected: the `.vsix` is in the tags of v1.2.0-v2.0.1, the source in v0.4.0-v2.0.1.
 
 ## ✅ Release 2.0.1 published and accepted (2026-12-20): security patch for 2.0.0
 
