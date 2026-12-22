@@ -7,7 +7,7 @@ tags:
   - work/completed
   - work/in-progress
   - work/backlog
-last-reviewed: 2026-12-20
+last-reviewed: 2026-12-22
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -16,11 +16,35 @@ lineage: []
 
 # Progress Tracker
 
-**Last Updated**: 2026-12-20
+**Last Updated**: 2026-12-22
 
 > Older completed work lives in
 > [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md) and
 > [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md).
+
+## ✅ Partial `--chunk` reviews say so (2026-12-22)
+
+`mergeResults` dropped `truncation`, so a `--chunk` run with a cut file section looked complete and could exit 0.
+It now carries whole-diff line counts and exits 3 unless 2 or 1 applies; every report format already read the field.
+Parked since 2026-09-01 because PMB branches on exit 3; PMB's row 3 has since been corrected to fit. Consumer
+effects: `CHANGELOG.md`; history: [the archived entry](../docs/archive/progress-2026-12-chunk-truncation-gap.md).
+**Open:** not in a release, so the installed 2.0.1 still has the gap. The runner counts the newline that ends a file
+section as a line. So for every cut section that ends in one, its stderr line counts one more than the `--chunk`
+summary and the report. A section of exactly `--max-lines` lines is called cut there, and exits 3 without `--chunk`.
+
+The same change carries two owner decisions of 2026-12-22: the rewritten `projectbrief.md` (independent,
+risk-appropriate assurance: intended, not yet delivered) and the closeout after a merge
+(`docs/architecture/git-workflow-lessons.md`). The handoff-rule alignment before it merged as #135 (`80a28c7`).
+
+**Gaps against the new brief, with the owner's dispositions of 2026-12-22; none started:**
+
+- **Model findings can still fail a run (T1b).** A later narrow rebuild must establish genuine tool provenance,
+  that the finding applies to the candidate, and that the tool ran properly. A tool label alone is not enough.
+- **Every run needs Ollama,** also for checks that use only tools. Deferred.
+- **The report does not identify the diff it is about.** Deferred; the README says so.
+- **Nothing judges the evidence as a whole.** This stays an intended capability of ACR and is not handed to PMB
+  or to the person for good.
+- **Accessibility is not examined.** The README says so; stating the limit is preferred to adding an agent.
 
 ## ✅ VS Code extension retired (2026-12-20)
 
@@ -81,8 +105,7 @@ has and returns only the LLM's. That one needs a deterministic reproduction and 
 
 `src/core/diffSplit.ts` replaces recognised `GIT binary patch` data with one line before the
 `--max-lines` limit and the chunk split, and `--chunk` no longer claims full coverage. Detection
-limits and consumer effects: `CHANGELOG.md`. **Open:** `mergeResults` still drops `truncation` (entry
-below).
+limits and consumer effects: `CHANGELOG.md`.
 
 ## ✅ "Agent Thinking Config" corrected (2026-12-07): merged as #126 (`b79c19b`)
 
@@ -91,8 +114,7 @@ below).
 and names `testGen`'s `think: false` as unreconciled with the rule. Documentation only;
 `techContext.md` 198 → 199 lines (`memory-bank-size.yml` warns above 200). **Open:** #126's PR
 records (merged as #127); `testGen.ts:66` passes `think: false` against `systemPatterns.md`'s
-"Use `think: false` for agents" (Never Do This) and `projectbrief.md`'s "All 9 specialist agents
-use `think: true`", and `OllamaProvider.chat()` drops a false `think` from the request, so
+"Use `think: false` for agents" (Never Do This), and `OllamaProvider.chat()` drops a false `think` from the request, so
 Ollama's own default applies and the opt-out may not take effect: fix the code or record an
 exception; separately, `calibration/responseTruncationDiagnostic.ts` still gates `think` on the
 old `qwen`/`deepseek-r1` name check.
@@ -164,7 +186,7 @@ and `CLAUDE.md`) at 89,328 bytes, still over PMB's 25 KB ERROR threshold; a hist
 the live files followed on 2026-11-30 ("Archived 2026-11-30" below). The histories are frozen
 under dated names (`docs/archive/README.md`). #112's
 `/change-review` ACR run exited 1 with 4 of 9 chunks truncated in stderr and no `truncation` in the
-merged JSON — a live case of the `mergeResults` drop below. **Open** (#112's PR records): report
+merged JSON — a live case of the gap corrected on 2026-12-22. **Open** (#112's PR records): report
 PMB's recursive `find memory-bank`; CI's pointer check skips `docs/archive/`;
 `docs/review-log/README.md` cites an undelivered `scripts/ci-review-containment-check.sh`.
 
@@ -231,22 +253,6 @@ holding it in the volatile file was costing the headroom that file most needs.
 - **Four hallucination classes have deterministic backstops rather than prompt wording**, because
   prompt-only fixes were measured across three agents and failed every time. Detail in
   [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md).
-
-## 🔎 `chunkRunner`'s `mergeResults` still drops `truncation` entirely — OPEN (2026-09-01)
-
-Reported by the PMB peer 2026-09-01 and **live-reproduced by them rather than read**: a diff with
-one file section larger than `--max-lines`, run `--chunk --format json`, printed the truncation
-warning on the console while the emitted JSON carried **no `truncation` key at all** and the run
-exited **0**. So `result.truncation?.truncated` can never be true under `--chunk`, and **exit code
-3 is unreachable** — the single case it exists to catch degrades silently to exit 0 with nothing in
-the body or the code. Repro is cheap: a 35-line file section against `--max-lines 20`. A second,
-independent trigger for the same field-drop, the `break` at `chunkRunner.ts:90`, is recorded in
-[the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md).
-**Deliberately not fixed** — making exit 3 reachable changes what PMB's
-`/change-review` Job 7 branches on, an operator decision, not a ride-along on a formatter change.
-`context` also remains last-chunk-wins, by the same deliberate simplification. Full detail on the
-now-fixed `policy`/`filteredFiles` merge and the `filteredFiles` invisibility investigation that
-preceded it: [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md).
 
 > The `earlyExit` invisibility investigation (2026-08-31) that preceded its fix (PR #83) is archived
 > in [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md), along with

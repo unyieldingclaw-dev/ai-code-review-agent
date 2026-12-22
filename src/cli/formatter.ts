@@ -125,18 +125,23 @@ export function formatMarkdown(result: ReviewResult, options?: { noEmoji?: boole
   )
   lines.push('')
 
+  // Advice deliberately matches runner.ts's stderr hint, which PR #33 corrected to recommend --chunk
+  // FIRST: chunking keeps each pass at maxDiffLines, whereas raising --max-lines grows a single
+  // prompt, which on CPU-offloaded hardware is what pushes agents past their timeout. Two hints in
+  // the same run must not give opposite advice. Neither may promise the whole diff: --chunk splits
+  // only between files. A run that has `chunking` already used it, so only --max-lines is left.
+  const raiseLimit =
+    `raise --max-lines to review more in one larger pass (slower per agent, and more likely to ` +
+    `time out)`
+  const truncationAdvice = result.chunking
+    ? `--chunk splits only between files, so a file section longer than --max-lines is still cut: ` +
+      `${raiseLimit}.`
+    : `Use --chunk to split the diff between files into passes of the same size; a file section ` +
+      `longer than --max-lines is still cut. Or ${raiseLimit}.`
   if (truncation?.truncated) {
     lines.push(
       `${useEmoji ? '⚠️ ' : ''}Diff truncated: reviewed ${truncation.keptLines}/${truncation.originalLines} lines — ` +
-        // Advice deliberately matches runner.ts's stderr hint, which PR #33 corrected to recommend
-        // --chunk FIRST: chunking reviews the whole diff while keeping each pass at maxDiffLines,
-        // whereas raising --max-lines grows a single prompt, which on CPU-offloaded hardware is
-        // what pushes agents past their timeout. This copy was missed by that fix and still
-        // recommended the option that makes the other failure worse -- two hints in the same run
-        // giving opposite advice, three lines apart in the report.
-        `findings past this point were never analyzed. Use --chunk to review the whole diff in ` +
-        `same-size passes, or raise --max-lines to review it in one larger pass (slower per ` +
-        `agent, and more likely to time out).`
+        `the rest was never analyzed. ${truncationAdvice}`
     )
     lines.push('')
   }
@@ -316,7 +321,7 @@ export function formatMarkdown(result: ReviewResult, options?: { noEmoji?: boole
         truncation?.truncated
           ? `${useEmoji ? '⚠️ ' : ''}INCOMPLETE — reviewed ${truncation.keptLines}/${truncation.originalLines} lines. ` +
               `No issues found in that portion; the remaining ${truncation.originalLines - truncation.keptLines} ` +
-              `lines were never analyzed. Re-run with --chunk for full coverage.`
+              `lines were never analyzed.`
           : earlyExit && earlyExitLostCoverage(result)
             ? `${useEmoji ? '⚠️ ' : ''}INCOMPLETE — the swarm stopped after \`${earlyExit.stoppedAt}\`. ` +
               `No issues found by the ${agentsRan} agent(s) that ran; ` +

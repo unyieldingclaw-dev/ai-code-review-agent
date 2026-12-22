@@ -92,35 +92,23 @@ real, confirmed by reading both version files directly. **Resolved by #109:** AC
 
 **PMB `/change-review` Job 7 shells out to ACR and branches on our exit codes — a consumer
 contract.** Changing what a code means, or making a new condition emit an existing one, changes
-their routing. **Read directly in their checkout on 2026-08-31**, at
-`PMB:.claude/commands/change-review.md:166-205` and its `templates/claude-commands/` mirror, rather
-than accepted on their report — the standing rule in `progress.md`, and this is why:
+their routing. **Read on 2026-12-22** in `.claude/commands/change-review.md:384-391`, the copy PMB
+delivers here; its exit rows equal those in PMB's own checkout that day.
 
-| their exit  | their stated meaning                           | their action                |
-| ----------- | ---------------------------------------------- | --------------------------- |
-| `0`         | **"Ran fully, nothing met the threshold"**     | genuine clean pass          |
-| `1`         | ran fully and **found** something at threshold | **use the findings**        |
-| `2`         | an agent failed internally (outranks `1`)      | not clean; fall through     |
-| `3`         | diff truncated, coverage partial               | not clean; re-run `--chunk` |
-| `4` †       | preflight failed (e.g. model missing)          | not clean; configuration    |
-| any other † | (unenumerated)                                 | **treated as `2`**          |
+| their exit | their stated meaning                                   | their action                                           |
+| ---------- | ------------------------------------------------------ | ------------------------------------------------------ |
+| `0`        | nothing met the threshold; does NOT establish coverage | never an unqualified clean pass; inspect the JSON      |
+| `1`        | something met the threshold, or the call was rejected  | use the findings, with row `0`'s caveat                |
+| `2`        | an agent failed internally (outranks `1`)              | not clean; fall through                                |
+| `3`        | diff truncated, coverage partial                       | not clean; `--chunk` was already used, so fall through |
+| `4`        | startup failure, no review ran                         | retry once, then fall back                             |
+| any other  | unknown                                                | treated as `2`                                         |
 
-- **Their invocation is `--profile security --chunk --diff <patch>`.** Verified: `fail-fast|failFast`
-  occurs **0 times** in both their command file and the shipped template, and no
-  `ai-review.config.json` exists anywhere in PMB. So `earlyExit` is latent for them, not live.
-- **† Peer-reported 2026-09-01, NOT read in their checkout.** Rows `0`–`3` were read directly at
-  the path above; the `4` and catch-all rows come from the peer's report only and are held at
-  that lower confidence until verified the same way. If true they supersede the earlier note
-  that their enumeration stopped at `3`, making exit 4 live on their side — which is what the
-  `ping()` fix was waiting on. **Do not act on exit 4 routing without checking their file.**
-- **Their `0` row says "Ran fully", which is exactly what a `--fail-fast` run does not do.** Their
-  own note at `:205` warns a presence-only check cannot separate "ran and found nothing" from "every
-  agent failed", calling it "a silently skipped security check reading as a pass" — the defect
-  `earlyExit` reintroduced one level up, by returning `0` from a run that stopped early. (Since
-  `fix/fail-fast-final-severity` a fail-fast stop always publishes a finding at `--fail-on`, so it
-  exits `1`, or `2` if an agent also failed; the row is still wrong, as the run did not run fully.)
-  **#83 makes that row wrong, and they know.** It is their fix, on their side, and they asked
-  explicitly that #83 not be held for it. Do not block on it.
+- **Their invocation is `--profile security --chunk --format json --diff <patch>`,** and they never
+  pass `--allow-truncation`. They do not use `--fail-fast`, so `earlyExit` is latent for them.
+- **Exit `3` can reach them under `--chunk` from the first release after 2.0.1** (`CHANGELOG.md`). Up to
+  2.0.1 the merge dropped `truncation`, and such a run gave `0` or `1`, or `2` if an agent failed. Row `3`
+  above already handles it, so it needs no change on their side.
 - **`--model` claims are peer-reported, not verified**: their file pins no model, so today's tagged
   `--model` runs were manual. Treat as their word.
 

@@ -147,6 +147,37 @@ describe('formatMarkdown', () => {
     expect(output.indexOf('truncated')).toBeLessThan(output.indexOf('No issues found'))
   })
 
+  // The advice named --chunk as if it always reviewed everything, and gave it to runs that had
+  // already used it.
+  it('offers --chunk without promising that it reviews the whole diff', () => {
+    for (const findings of [[], [makeFinding()]]) {
+      const output = formatMarkdown(
+        makeResult({
+          findings,
+          truncation: { truncated: true, originalLines: 4188, keptLines: 2000 },
+        })
+      )
+      expect(output).toContain('--chunk')
+      expect(output).toContain('longer than --max-lines is still cut')
+      expect(output).not.toMatch(/for full coverage|review the whole diff/i)
+    }
+  })
+
+  it('does not tell a run that used --chunk to use it', () => {
+    for (const findings of [[], [makeFinding()]]) {
+      const output = formatMarkdown(
+        makeResult({
+          findings,
+          chunking: { total: 3, reviewed: 3 },
+          truncation: { truncated: true, originalLines: 5513, keptLines: 4011 },
+        })
+      )
+      expect(output).toContain('4011/5513 lines')
+      expect(output).toContain('raise --max-lines')
+      expect(output).not.toMatch(/(use|re-run with) --chunk/i)
+    }
+  })
+
   it('does not show a truncation warning when the diff was not truncated', () => {
     const result = makeResult({
       findings: [],

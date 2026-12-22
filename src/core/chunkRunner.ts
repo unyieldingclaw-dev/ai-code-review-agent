@@ -62,6 +62,7 @@ import type {
   EvidenceCheckFilterMetadata,
   ToolAvailability,
   ToolAvailabilityMetadata,
+  TruncationMetadata,
 } from './schema.js'
 import { SEVERITY_RANK, TOOL_LABELS } from './schema.js'
 import { splitByFileBoundary, omitBinaryPatches, describeBinaryOmission } from './diffSplit.js'
@@ -74,7 +75,8 @@ import { extractChangedFiles } from './policyFilter.js'
 // Merge policy across chunks is per-field, and the reason differs per field -- see each
 // helper's own comment rather than inferring a rule from the grouping. The shapes in use:
 //   last-chunk-wins  context, coverageGapFilter
-//   merged           agentStatus, toolAvailability, evidenceCheckFilter, filteredFiles, policy
+//   merged           agentStatus, toolAvailability, evidenceCheckFilter, filteredFiles, policy,
+//                    truncation
 //   concatenated     hallucinationFilter.dropped, timings
 //   summed           summary.durationMs, sanitizer.redactedLines
 //   concat + re-cap  findings (via capAndSort, to restore the global ordering invariant)
@@ -131,12 +133,42 @@ export async function runChunked(
     if (result.earlyExit) break // --fail-fast should stop across chunks too, not just within one
   }
 
-  console.warn(describeChunkedRun(results, chunks.length, binary))
+  console.warn(describeChunkedRun(results, chunks, binary))
   // chunks.length, not results.length: the break above leaves results short, and the gap between
   // the two IS the finding. Passing both is what lets the merged envelope say "2 of 5 reviewed"
   // instead of looking identical to a complete 2-chunk run -- which is exactly what it looked
   // like before, since mergeResults only ever sees the chunks that ran.
-  return mergeResults(results, maxFindings, chunks.length)
+  return mergeResults(results, maxFindings, chunks)
+}
+
+// WHY not the runner's own `originalLines`: it counts the newline that ends a file section as one more
+// line. A section of exactly the limit is then "cut" by one empty line, and a run that read
+// everything would be reported as partial.
+function countLines(chunk: string): number {
+  return chunk.replace(/\n$/, '').split('\n').length
+}
+
+// Lines of this chunk that the runner cut before any agent saw them.
+function cutLines(result: ReviewResult, chunk: string): number {
+  if (!result.truncation?.truncated) return 0
+  return Math.max(0, countLines(chunk) - result.truncation.keptLines)
+}
+
+// Both counts are of the whole prepared diff, so "reviewed X/Y lines" is true on every surface. A
+// chunk that never ran adds to Y and not to X. If no chunk was cut the field is absent, and
+// `chunking` alone says that a run stopped early.
+function mergeTruncation(
+  results: ReviewResult[],
+  chunks: string[]
+): TruncationMetadata | undefined {
+  const cut = results.reduce((sum, r, i) => sum + cutLines(r, chunks[i]!), 0)
+  if (cut === 0) return undefined
+  const sum = (part: string[]) => part.reduce((total, chunk) => total + countLines(chunk), 0)
+  return {
+    truncated: true,
+    originalLines: sum(chunks),
+    keptLines: sum(chunks.slice(0, results.length)) - cut,
+  }
 }
 
 // The post-run stderr summary. It reports what was left out before review (binary payloads),
@@ -148,15 +180,14 @@ export async function runChunked(
 // `chunking.reviewed` does.
 export function describeChunkedRun(
   results: ReviewResult[],
-  prepared: number,
+  chunks: string[],
   binary: BinaryOmissionResult
 ): string {
-  // Read per chunk, before the merge: mergeResults drops `truncation` (parked, see its comment).
-  const truncations = results.flatMap((r) => (r.truncation?.truncated ? [r.truncation] : []))
-  const excluded = truncations.reduce((sum, t) => sum + (t.originalLines - t.keptLines), 0)
+  const cuts = results.map((r, i) => cutLines(r, chunks[i]!)).filter((lines) => lines > 0)
+  const excluded = cuts.reduce((sum, lines) => sum + lines, 0)
   return (
-    `[ai-review] --chunk summary: executed ${results.length} of ${prepared} prepared chunk(s); ` +
-    `prepared input truncated in ${truncations.length} chunk(s) ` +
+    `[ai-review] --chunk summary: executed ${results.length} of ${chunks.length} prepared chunk(s); ` +
+    `prepared input truncated in ${cuts.length} chunk(s) ` +
     `(${excluded} prepared lines excluded); ` +
     `binary payloads omitted from ${binary.omittedSections} section(s) ` +
     `(${binary.omittedLines} lines); binary content unavailable in ` +
@@ -220,8 +251,10 @@ function dropRepeatedAuditFindings(findings: ReviewResult['findings']): ReviewRe
 function mergeResults(
   results: ReviewResult[],
   maxFindings: number,
-  totalChunks: number
+  chunks: string[]
 ): ReviewResult {
+  const totalChunks = chunks.length
+  const mergedTruncation = mergeTruncation(results, chunks)
   const findings = capAndSort(
     dropRepeatedAuditFindings(results.flatMap((r) => r.findings)),
     maxFindings
@@ -285,8 +318,7 @@ function mergeResults(
     // indistinguishable. Stating the counts explicitly is what makes the short case legible.
     // `reviewed` is an EXECUTION count -- chunks whose run() returned -- not proof of coverage: a
     // chunk the runner truncated, whose agents failed, or whose binary payloads were omitted
-    // before the split still counts. Its truncation is not in this envelope at all (see the
-    // `truncation` omission below); the stderr summary in runChunked reports it.
+    // before the split still counts. `truncation` below says how much of the diff was read.
     chunking: { total: totalChunks, reviewed: results.length },
     // MAX, not last-chunk-wins. `total` inside runner.run() is derived per chunk -- the
     // migration-safety gate and agentPolicy both consult that chunk's changed files -- so the
@@ -318,16 +350,9 @@ function mergeResults(
       redactedLines: sanitizerRedacted,
       warnings: sanitizerWarnings,
     },
-    // `truncation` is deliberately omitted, matching cli/index.ts's exit-code priority (chunking
-    // and truncation are mutually exclusive outcomes for a given run; see Task 13).
-    //
-    // This comment used to open "Full coverage achieved across all chunks", and the `break` at the
-    // top of this file falsifies that: a chunk reporting earlyExit stops the loop, so the
-    // remaining chunks are never reviewed. The omission is still right -- setting `truncation`
-    // would route the run to exit 3, whose documented remedy is "re-run with --chunk", advice a
-    // chunked run has already taken -- but the JUSTIFICATION was false, and it was the only thing
-    // standing between an abandoned chunk loop and a report that looked complete. `chunking`
-    // above now carries that state instead, without moving any exit code.
+    // A file section longer than the limit is cut even here, because the split never divides one.
+    // This is what gives a chunked run exit code 3 and the INCOMPLETE headline.
+    ...(mergedTruncation ? { truncation: mergedTruncation } : {}),
     ...(mergedPolicy ? { policy: mergedPolicy } : {}),
     ...(mergedAgentStatus ? { agentStatus: mergedAgentStatus } : {}),
     ...(mergedHallucinationFilter ? { hallucinationFilter: mergedHallucinationFilter } : {}),

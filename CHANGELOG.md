@@ -11,11 +11,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the extension test step of the release workflow. The extension was never published to the VS Code
   Marketplace or Open VSX, and no GitHub release carried it. It is affected by the security problem fixed in
   2.0.1, in both forms it had: the prebuilt `vscode-extension/ai-review-agent-0.6.0.vsix` bundles ACR 1.1.0, and a
-  build from its source bundles ACR 1.15.0 (an older affected version from tags before v2.0.0). If you installed it,
-  uninstall it. The repository's history and the source archives of earlier releases still contain it: the source
-  from v0.4.0 and the prebuilt file from v1.2.0, both through v2.0.1. Runtime behaviour does not change: the npm
-  package never contained the extension, and its content differs only in the README, one `package.json` script, and
-  comments in two compiled files and their source maps.
+  build from its source bundles ACR 1.15.0 if made from v2.0.0 or v2.0.1, and 0.3.0, 0.4.0 or 1.1.0 if made from an
+  earlier tag. All of these are affected. If you installed it, uninstall it. The repository's history and the source
+  archives of earlier releases still contain it: the source from v0.4.0 and the prebuilt file from v1.2.0, both
+  through v2.0.1. The removal does not change runtime behaviour: the npm package never contained the extension.
+  Compared with 2.0.1, the removal changes only the README, one `package.json` script, and comments in two compiled
+  files and their source maps.
+
+### Fixed
+
+- **A `--chunk` run that cut a file section now says so.** `--chunk` splits only between files, so a file
+  section longer than `--max-lines` was still cut, but only stderr mentioned it: the JSON had no `truncation`, the
+  reports looked complete, and the run could exit `0`. The result now carries `truncation` with line counts for the
+  whole diff, every report format shows it, and the run exits `3` unless `2` or `1` applies first.
+- **The advice and help for `--chunk` no longer promise full coverage**, and a run that already used `--chunk` is
+  told to raise `--max-lines` instead.
+
+**Consumer notes:**
+
+- **Some `--chunk` runs that exited `0` now exit `3`.** Nothing changed about what they reviewed; they were
+  incomplete before too. `--allow-truncation` still turns this `3` into `0`.
+- `chunking` is unchanged: it counts the chunks that ran, not what was read in them.
+- Runs in which nothing was cut, and runs without `--chunk`, give the same findings and exit code as before.
 
 ## [2.0.1] — 2026-12-17 (security: a reviewed project could start programs of its own)
 
