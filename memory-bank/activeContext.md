@@ -7,7 +7,7 @@ tags:
   - session/focus
   - session/blockers
   - session/next-steps
-last-reviewed: 2026-12-20
+last-reviewed: 2026-12-22
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -16,11 +16,12 @@ lineage: []
 
 # Active Context - Current State
 
-**Last Updated**: 2026-12-20
+**Last Updated**: 2026-12-22
 
 ## Current Focus
 
-**2.0.1 is operational; the VS Code extension is retired and disclosed (2026-12-20).** Detail: `progress.md`.
+**2.0.1 is operational. Partial `--chunk` reviews now say so; not released (2026-12-22).** Detail, and
+the owner's dispositions of the gaps against the new brief: `progress.md`.
 
 **Retired the self-hosted runner `mizzo-local` (2026-11-09).** A public repo should not dispatch jobs
 to the owner's laptop, and the `review.yml` `if:` guard can be bypassed from a fork (`pull_request`
@@ -62,7 +63,7 @@ run with a blocker reports 1 (`src/cli/index.ts:422-438`, deliberate). Four othe
 those briefs were verified wrong — do not chase them; reasons in
 [the context archive](../docs/archive/context-2026-06-to-2026-11-history.md).
 
-**Open risks** (detail: `progress.md`'s `mergeResults` entry and
+**Open risks** (detail:
 [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md)):
 
 - Claim matchers are regexes over model prose. Both audit rounds found false negatives there; the
@@ -104,9 +105,8 @@ not what this session is doing, and it was the bulk of this file.
   weakest; PR #90 found that ranking does not transfer at N=2.
 - **#92 follow-ups, unscheduled:** a read trigger for changes to what ACR does with its verdict (the
   contract's rule 6) and the archived reason behind the separate-tool-call marker rule.
-- **`chunkRunner`'s `mergeResults` drops `truncation`, so exit 3 is unreachable under `--chunk`.**
-  Peer-reported and live-reproduced 2026-09-01; detail in `progress.md`. **Not fixed on purpose** —
-  making exit 3 reachable changes what PMB's Job 7 branches on, so it is an operator decision.
+- **Gaps against `projectbrief.md`, none started, each needs its own authorization:** a narrow T1b
+  rebuild, tool checks without Ollama, naming the reviewed diff in the report. See `progress.md`.
 - **3 operator calls parked in the archive, unmade** (corroboration-downgrade contract, `ping()`'s
   substring guess, `--chunk` as default) — full detail in
   [the context archive](../docs/archive/context-2026-06-to-2026-11-history.md). Other open calls

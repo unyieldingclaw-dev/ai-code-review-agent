@@ -56,8 +56,8 @@ program
   .option('--max-lines <n>', 'Truncate diff to this many lines (default: 2000)', parseInt)
   .option(
     '--chunk',
-    'Instead of truncating an oversized diff, split it into multiple full-coverage passes ' +
-      '(multiplies LLM calls by chunk count -- off by default)'
+    'Split an oversized diff between files into passes of up to --max-lines lines each. A single file ' +
+      'section longer than that is still truncated (multiplies LLM calls by chunk count -- off by default)'
   )
   .option(
     '--timeout <ms>',

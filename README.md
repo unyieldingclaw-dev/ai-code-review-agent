@@ -313,7 +313,7 @@ ai-review-agent --help
 | `--fail-on <level>`                  | high                   | Exit 1 when severity ≥ level (`critical\|high\|medium\|any\|never`)                                                                                                                                                                                                                                                                                                              |
 | `--fail-fast`                        | off                    | Stop swarm once the published findings (after orchestrator filtering) include one at or above `--fail-on`                                                                                                                                                                                                                                                                        |
 | `--allow-truncation`                 | off                    | Exit 0 on a truncated-but-otherwise-clean run instead of exit code 3                                                                                                                                                                                                                                                                                                             |
-| `--chunk`                            | off                    | Instead of truncating an oversized diff, split it into multiple full-coverage passes. Multiplies LLM calls by chunk count -- verify it before enabling on a slow-hardware setup                                                                                                                                                                                                  |
+| `--chunk`                            | off                    | Split an oversized diff between files into passes of up to `--max-lines` lines each. A single file section longer than that is still truncated. Multiplies LLM calls by chunk count -- verify it before enabling on a slow-hardware setup                                                                                                                                        |
 | `--parallel`                         | off                    | Run specialist agents concurrently. Verify it helps on your hardware first -- Ollama often serializes requests anyway and queued agents can spuriously time out. Disables `--fail-fast` early exit                                                                                                                                                                               |
 | `--ignore <glob>`                    | —                      | Exclude matching files (repeatable)                                                                                                                                                                                                                                                                                                                                              |
 | `--no-sanitize`                      | —                      | Skip prompt injection sanitization — of the diff, and also of memory-bank context when `--context memory-bank` is set. **Security:** disables prompt injection protection. Do not use with untrusted diffs (e.g., reviewing PRs from external contributors). The sanitizer warning is written to stderr — it will be silently discarded if stderr is redirected (`2>/dev/null`). |
@@ -330,7 +330,8 @@ missing, output write failure) -- checked before the swarm runs, so no report ex
 else `2` if any agent failed (timeout/parse-error/error); else `1` if any finding meets the
 `--fail-on` threshold (default: `high`); else `3` if the diff was truncated (unless
 `--allow-truncation` is passed); else `0`. A genuine blocker finding always wins over "the run was
-also truncated" -- exit `3` only appears on an otherwise-clean run.
+also truncated" -- exit `3` only appears on an otherwise-clean run. The same order applies with
+`--chunk`, where a run is truncated if any of its chunks was.
 
 ### Claude Code slash command
 
@@ -435,7 +436,7 @@ runs git, npm and these tools only from `PATH`, and ignores copies inside the pr
 Windows it can also use the npm that came with its own Node.) If the project is your home folder, or part of a
 larger repository that also holds the tools, they count as inside.
 
-- **[gitleaks](https://github.com/gitleaks/gitleaks)** or **[trufflehog](https://github.com/trufflesecurity/trufflehog)** — improves SecretsAgent accuracy. Falls back to LLM-only if neither is installed.
+- **[gitleaks](https://github.com/gitleaks/gitleaks)** — improves SecretsAgent accuracy. Falls back to LLM-only if it is not installed.
 - **[lizard](https://github.com/terryyin/lizard)** (`pip install lizard`) — provides precise cyclomatic complexity metrics to ComplexityAgent. Falls back to LLM estimation if not installed.
 
 Create `.aiignore` in your repo root to exclude files from every review (gitignore syntax):
@@ -482,6 +483,30 @@ Each agent self-reports a `confidence` value (0–100) alongside each finding. T
 Confidence is shown in the markdown report next to each finding.
 
 ## Known Limitations
+
+**No run covers every property of a change.** What the report can and cannot support:
+
+| Basis                | Properties                                                                                                                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Checked by a tool    | Secrets in the changed files (gitleaks, `secrets` agent), and known vulnerabilities in npm packages if the root `package.json` or `package-lock.json` changed (npm audit, `dependencies` agent) |
+| Opinion of the model | Everything else in the [agent table](#agents). Complexity uses lizard's measurements if it is installed, but the model judges them                                                              |
+| Not examined         | Accessibility                                                                                                                                                                                   |
+
+**A tool runs only if its agent is selected.** The `ui` profile has neither of these two agents, `fast` and
+`change-review` have no `dependencies` agent, and `--agents` can leave out both. If the agent runs but
+its tool is missing or gives no usable result, a model looks instead and `toolAvailability` says so.
+
+**gitleaks and npm audit read the files in the project folder, not the diff.** Their results describe the
+reviewed change only if that folder contains it. With `--diff` and a different checkout, the report can
+show a completed tool check of other content.
+
+**Line counts show what was sent to the model, not what it processed.** "Reviewed 2000/6579 lines" and
+`truncation.keptLines` count diff lines sent for review. ACR does not check whether a prompt fitted in the
+context window set in Ollama, so a run with no truncation notice does not prove that the model read
+every line. Before you raise `--max-lines`, make sure that the context window is large enough.
+
+Nothing weighs the findings as a whole: they are merged, ranked and capped by fixed rules. The report
+does not say which commit or diff it is about, so record that yourself if you keep it as evidence.
 
 **Absence-claims can be wrong when the missing thing exists outside the diff hunk.** A finding
 shaped like "no validation exists," "field can be left empty," or "missing error handling" is
@@ -573,11 +598,11 @@ Every `--format json` response includes a stable envelope:
   be the last agent, so compare `agentsPlanned` with `agentStatus` to see whether any were missed.
 - `truncation` only appears when the diff was cut at `--max-lines`:
   `{ "truncated": true, "originalLines": 6578, "keptLines": 2000 }`. Lines are counted after ignored
-  files and binary patch data are removed. **A chunked result does not currently include it**, even if
-  a chunk was cut; only stderr reports that.
+  files and binary patch data are removed. With `--chunk` it appears if any chunk was cut, and both
+  numbers cover the whole diff: lines in chunks that never ran count in `originalLines` only.
 - `chunking` only appears when `--chunk` split the review: `{ "total": 5, "reviewed": 2 }`. `reviewed`
   counts the chunks that ran, so `reviewed` equal to `total` does not prove full coverage: a chunk
-  can still have been cut or had agents fail.
+  can still have been cut (see `truncation`) or had agents fail (see `agentStatus`).
 - `toolAvailability` reports `gitleaks`, `npmAudit` and `lizard`, each only if its agent completed:
   `"used"`, `"partial"` (it covered only part of the diff), `"unavailable-llm-fallback"` (the model
   worked without it) or `"not-applicable"`.

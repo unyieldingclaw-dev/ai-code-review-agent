@@ -31,6 +31,9 @@ vi.mock('fs', async (importOriginal) => {
     readFileSync: vi.fn().mockImplementation((path: string) => {
       if (String(path).endsWith('package.json'))
         return JSON.stringify({ name: 'ai-review-agent', version: '0.0.0-test' })
+      // Three file sections of 5 lines each, for the --chunk exit code tests.
+      if (String(path).endsWith('three-sections.diff'))
+        return ['a', 'b', 'c'].map((f) => `diff --git a/${f} b/${f}\n+1\n+2\n+3\n+4\n`).join('')
       return '+ added line\n- removed line'
     }),
     mkdirSync: vi.fn(),
@@ -64,6 +67,8 @@ vi.mock('../../src/core/runner.js', () => ({
       run: vi.fn().mockResolvedValue(makeResult()),
     }
   }),
+  // Used by the real chunkRunner in the --chunk exit code tests. No file is ignored there.
+  applyIgnoreFilter: (diff: string) => diff,
 }))
 
 // Mock chunkRunner — same pattern as SwarmRunner above (mocked module, not a spy on a real
@@ -829,6 +834,135 @@ describe('CLI — argument parsing and output', () => {
     expect(exitCode).toBe(0)
     expect(mockRunChunked).not.toHaveBeenCalled()
     expect(runSpy).toHaveBeenCalled()
+  })
+
+  // The real runChunked and the real exit logic together. Exit 3 could not happen here before,
+  // because the merge dropped `truncation`; tests of either half alone did not show it.
+  describe('exit code of a chunked run', () => {
+    const CUT = { truncated: true, originalLines: 6, keptLines: 3 }
+    const ok = (over: Partial<ReviewResult> = {}) =>
+      makeResult({ agentStatus: { security: 'ok' }, agentsPlanned: 1, ...over })
+    const HIGH = {
+      id: 'f-0',
+      agent: 'security',
+      severity: 'high',
+      basis: 'VERIFIED',
+      file: 'a',
+      line: 1,
+      title: 'T',
+      detail: 'D',
+      domain: 'Security',
+      evidence: 'E',
+      impact: 'I',
+      recommendation: 'R',
+      suggestion: 'S',
+      blocking: true,
+      source: 'llm',
+      confidence: 90,
+    } as ReviewResult['findings'][number]
+
+    async function chunked(perChunk: ReviewResult[], ...flags: string[]) {
+      const actual = await vi.importActual<typeof import('../../src/core/chunkRunner.js')>(
+        '../../src/core/chunkRunner.js'
+      )
+      mockRunChunked.mockImplementation(actual.runChunked)
+      const run = vi.fn()
+      for (const r of perChunk) run.mockResolvedValueOnce(r)
+      MockSwarmRunner.mockImplementation(function () {
+        return { run }
+      })
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const args = ['--diff', 'three-sections.diff', '--chunk', '--max-lines', '3', ...flags]
+      const result = await runCli(args)
+      warnSpy.mockRestore()
+      expect(run).toHaveBeenCalledTimes(perChunk.length)
+      return result
+    }
+
+    it('is 3 when one chunk was cut and nothing was found', async () => {
+      const { exitCode, stdout } = await chunked([ok(), ok({ truncation: CUT }), ok()])
+      expect(exitCode).toBe(3)
+      expect(stdout).toContain('INCOMPLETE')
+      expect(stdout).not.toContain('✅ No issues found')
+    })
+
+    it('puts the marker in the JSON a consumer reads', async () => {
+      const cut = ok({ truncation: CUT })
+      const { exitCode, stdout } = await chunked([cut, cut, cut], '--format', 'json')
+      expect(exitCode).toBe(3)
+      const envelope = JSON.parse(stdout) as ReviewResult
+      expect(envelope.truncation).toEqual({ truncated: true, originalLines: 15, keptLines: 9 })
+      expect(envelope.chunking).toEqual({ total: 3, reviewed: 3 })
+    })
+
+    it('is 1 when a finding also meets the threshold', async () => {
+      const { exitCode, stdout } = await chunked([
+        ok({ truncation: CUT }),
+        ok({ findings: [HIGH] }),
+        ok(),
+      ])
+      expect(exitCode).toBe(1)
+      expect(stdout).toContain('INCOMPLETE')
+    })
+
+    it('is 3 when a finding is below the threshold', async () => {
+      const { exitCode } = await chunked(
+        [ok({ truncation: CUT }), ok({ findings: [HIGH] }), ok()],
+        '--fail-on',
+        'critical'
+      )
+      expect(exitCode).toBe(3)
+    })
+
+    it('is 2 when an agent also failed', async () => {
+      const failed = ok({ agentStatus: { security: 'timeout' }, findings: [HIGH] })
+      const { exitCode } = await chunked([ok({ truncation: CUT }), failed, ok()])
+      expect(exitCode).toBe(2)
+    })
+
+    it('is 1 when --fail-fast stopped in a cut chunk, and the report says both', async () => {
+      const stopped = ok({
+        truncation: CUT,
+        findings: [HIGH],
+        earlyExit: { stoppedAt: 'security' },
+      })
+      const { exitCode, stdout } = await chunked([stopped], '--fail-fast')
+      expect(exitCode).toBe(1)
+      expect(stdout).toContain('reviewed 3/15 lines')
+      expect(stdout).toContain('1 of 3 chunks were reviewed')
+    })
+
+    it('is 0 for a cut run with --allow-truncation, which still reads as incomplete', async () => {
+      const { exitCode, stdout } = await chunked(
+        [ok({ truncation: CUT }), ok(), ok()],
+        '--allow-truncation'
+      )
+      expect(exitCode).toBe(0)
+      expect(stdout).toContain('INCOMPLETE')
+    })
+  })
+
+  it('stays 0 and clean for a chunked run in which nothing was cut', async () => {
+    const actual = await vi.importActual<typeof import('../../src/core/chunkRunner.js')>(
+      '../../src/core/chunkRunner.js'
+    )
+    mockRunChunked.mockImplementation(actual.runChunked)
+    const run = vi.fn().mockResolvedValue(makeResult({ agentStatus: { security: 'ok' } }))
+    MockSwarmRunner.mockImplementation(function () {
+      return { run }
+    })
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { exitCode, stdout } = await runCli([
+      '--diff',
+      'three-sections.diff',
+      '--chunk',
+      '--max-lines',
+      '6',
+    ])
+    warnSpy.mockRestore()
+    expect(run).toHaveBeenCalledTimes(3)
+    expect(exitCode).toBe(0)
+    expect(stdout).toContain('✅ No issues found.')
   })
 })
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { execFileSync } from 'child_process'
+import { createRequire } from 'module'
 import { createHash } from 'crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
@@ -11,7 +12,20 @@ import { DEFAULT_CONFIG } from '../../src/core/config.js'
 import type { AgentName } from '../../src/core/schema.js'
 import type { LLMProvider } from '../../src/core/llm/provider.js'
 import type { ReviewResult } from '../../src/core/schema.js'
+import { isIncomplete } from '../../src/core/schema.js'
+import { formatMarkdown } from '../../src/cli/formatter.js'
+import { formatSarif } from '../../src/cli/formatters/sarif.js'
+import { formatGithubAnnotations } from '../../src/cli/formatters/githubAnnotations.js'
+import { formatMcpOutput } from '../../src/mcp/formatter.js'
 import { runTool } from '../../src/utils/shell.js'
+
+// Loaded as review.yml loads it; see reviewIncompleteness.test.ts.
+const { incompletenessLines, noFindingsVerdict } = createRequire(import.meta.url)(
+  '../../scripts/reviewIncompleteness.cjs'
+) as {
+  incompletenessLines: (r: unknown) => string[]
+  noFindingsVerdict: (r: unknown) => string
+}
 
 // Wraps the real runTool, so every test that does not install its own implementation is unaffected.
 vi.mock('../../src/utils/shell.js', async (importOriginal) => {
@@ -80,6 +94,150 @@ describe('runChunked timing through a real SwarmRunner', () => {
     // The aggregate is still available for anyone who wants it -- it just is not the only thing
     // available any more.
     expect(merged.summary.durationMs).toBeGreaterThanOrEqual(0)
+  })
+})
+
+// `truncation` used to be dropped here, so a run whose chunks were cut looked complete in the
+// envelope, on every report and in the exit code. Only stderr said otherwise.
+describe('runChunked truncation', () => {
+  const LIMIT = 2000
+  const cut = (originalLines: number, overrides: Partial<ReviewResult> = {}) =>
+    makeResult({
+      agentStatus: { security: 'ok' },
+      agentsPlanned: 1,
+      truncation: { truncated: true, originalLines, keptLines: LIMIT },
+      ...overrides,
+    })
+  const whole = () => makeResult({ agentStatus: { security: 'ok' }, agentsPlanned: 1 })
+
+  async function run(diff: string, ...results: ReviewResult[]): Promise<ReviewResult> {
+    const runMock = vi.fn()
+    for (const r of results) runMock.mockResolvedValueOnce(r)
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const merged = await runChunked({ run: runMock } as unknown as SwarmRunner, { diff }, LIMIT, 15)
+    warnSpy.mockRestore()
+    expect(runMock).toHaveBeenCalledTimes(results.length)
+    return merged
+  }
+
+  // Sections of 2501, 11 and 3001 lines. They never share a chunk: the first and last are over the
+  // limit on their own.
+  const BIG_SMALL_BIG = ['a.ts:2500', 'b.ts:10', 'c.ts:3000']
+    .map((s) => s.split(':'))
+    .map(([path, lines]) => makeFileDiff(path!, Number(lines)))
+    .join('\n')
+
+  it('counts one cut chunk against the lines of the whole prepared diff', async () => {
+    const merged = await run(
+      [makeFileDiff('a.ts', 2500), makeFileDiff('b.ts', 10)].join('\n'),
+      cut(2502),
+      whole()
+    )
+    expect(merged.truncation).toEqual({ truncated: true, originalLines: 2512, keptLines: 2011 })
+  })
+
+  it('adds up several cut chunks, counting each omitted line once', async () => {
+    const merged = await run(BIG_SMALL_BIG, cut(2502), whole(), cut(3001))
+    expect(merged.truncation).toEqual({ truncated: true, originalLines: 5513, keptLines: 4011 })
+  })
+
+  it('keeps executed chunks and reviewed lines apart: every chunk ran, the diff was not all read', async () => {
+    const merged = await run(BIG_SMALL_BIG, cut(2502), whole(), cut(3001))
+    expect(merged.chunking).toEqual({ total: 3, reviewed: 3 })
+    expect(isIncomplete(merged)).toBe(true)
+  })
+
+  it('does not count a chunk that never ran as reviewed when the run stops early', async () => {
+    const merged = await run(BIG_SMALL_BIG, cut(2502, { earlyExit: { stoppedAt: 'security' } }))
+    expect(merged.chunking).toEqual({ total: 3, reviewed: 1 })
+    expect(merged.truncation).toEqual({ truncated: true, originalLines: 5513, keptLines: 2000 })
+  })
+
+  it('leaves an early stop without a cut chunk to `chunking` alone', async () => {
+    const stopped = { ...whole(), earlyExit: { stoppedAt: 'security' as AgentName } }
+    const merged = await run(
+      [makeFileDiff('a.ts', 1500), makeFileDiff('b.ts', 1500)].join('\n'),
+      stopped
+    )
+    expect(merged.chunking).toEqual({ total: 2, reviewed: 1 })
+    expect(merged.truncation).toBeUndefined()
+  })
+
+  it('keeps a failed agent and a cut chunk as separate facts', async () => {
+    const merged = await run(
+      [makeFileDiff('a.ts', 2500), makeFileDiff('b.ts', 10)].join('\n'),
+      cut(2502),
+      makeResult({ agentStatus: { security: 'timeout' }, agentsPlanned: 1 })
+    )
+    expect(merged.agentStatus).toEqual({ security: 'timeout' })
+    expect(merged.truncation?.truncated).toBe(true)
+  })
+
+  it('never shows a cut run with no findings as clean, on any surface', async () => {
+    const merged = await run(BIG_SMALL_BIG, cut(2502), whole(), cut(3001))
+    const markdown = formatMarkdown(merged)
+    const mcp = formatMcpOutput(merged)
+    for (const report of [markdown, mcp]) {
+      expect(report).toContain('4011/5513 lines')
+      expect(report).toMatch(/incomplete/i)
+      expect(report).not.toContain('✅')
+    }
+    expect(formatGithubAnnotations(merged)).toContain('4011/5513 lines')
+    expect(incompletenessLines(merged).join('\n')).toContain('4011/5513 lines')
+    expect(noFindingsVerdict(merged)).not.toContain('✅')
+    const sarif = JSON.parse(formatSarif(merged)).runs[0]
+    expect(sarif.invocations[0].executionSuccessful).toBe(false)
+    expect(sarif.properties.truncation).toEqual(merged.truncation)
+    expect(sarif.properties.chunking).toEqual({ total: 3, reviewed: 3 })
+  })
+
+  // Real preprocessing from here on: only the model is a stub.
+  async function runReal(diff: string, maxDiffLines: number) {
+    const provider: LLMProvider = {
+      chat: vi.fn().mockResolvedValue('[]'),
+      ping: vi.fn().mockResolvedValue({ ok: true }),
+    }
+    const runner = new SwarmRunner(
+      { ...DEFAULT_CONFIG, agents: ['security'] as AgentName[], maxDiffLines },
+      provider
+    )
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const merged = await runChunked(runner, { diff }, maxDiffLines, 15)
+    const summary = warnLines(warnSpy).at(-1)
+    warnSpy.mockRestore()
+    return { merged, summary }
+  }
+
+  it("takes the cut from the real runner's own metadata", async () => {
+    const { merged } = await runReal(
+      [makeFileDiff('a.ts', 34), makeFileDiff('b.ts', 5), makeFileDiff('c.ts', 24)].join('\n') +
+        '\n',
+      20
+    )
+    // 35 + 6 + 25 lines; 15 and 5 of them cut.
+    expect(merged.truncation).toEqual({ truncated: true, originalLines: 66, keptLines: 46 })
+  })
+
+  // The runner counts the newline that ends a section as one more line, so a section of exactly the
+  // limit is "cut" by one empty line. Nothing was left unread, and the run must stay complete.
+  it('does not call a run incomplete because a section of exactly the limit ends in a newline', async () => {
+    const { merged, summary } = await runReal(
+      makeFileDiff('a.ts', 19) + '\n' + makeFileDiff('b.ts', 19) + '\n',
+      20
+    )
+    expect(merged.chunking).toEqual({ total: 2, reviewed: 2 })
+    expect(merged.truncation).toBeUndefined()
+    expect(isIncomplete(merged)).toBe(false)
+    expect(formatMarkdown(merged)).toContain('✅ No issues found.')
+    expect(summary).toMatch(/truncated in 0 chunk\(s\) \(0 prepared lines excluded\)/)
+  })
+
+  it('still reports one real line over the limit', async () => {
+    const { merged } = await runReal(
+      makeFileDiff('a.ts', 20) + '\n' + makeFileDiff('b.ts', 19) + '\n',
+      20
+    )
+    expect(merged.truncation).toEqual({ truncated: true, originalLines: 41, keptLines: 40 })
   })
 })
 
@@ -240,7 +398,7 @@ describe('runChunked', () => {
     expect(runMock).toHaveBeenCalledTimes(1) // stopped after the first chunk's earlyExit
   })
 
-  it('does not report truncation on the merged result -- full coverage was achieved', async () => {
+  it('does not report truncation on the merged result when no chunk was cut', async () => {
     const runMock = vi.fn().mockResolvedValue(makeResult())
     const runner = { run: runMock } as unknown as SwarmRunner
     const diff = makeMultiFileDiff(3)
@@ -1353,9 +1511,9 @@ describe('runChunked — preparation and stderr coverage messages (stub runner)'
         '(7 lines); binary content unavailable in 1 section(s); malformed binary sections left ' +
         'unchanged: 0.'
     )
-    // The JSON boundary is unchanged: still no `truncation` under --chunk, and `chunking` still
-    // counts executed chunks.
-    expect(merged.truncation).toBeUndefined()
+    // The envelope says the same as this line: 501 lines not read. `chunking` counts executed chunks.
+    const { originalLines, keptLines } = merged.truncation!
+    expect(originalLines - keptLines).toBe(501)
     expect(merged.chunking).toEqual({ total: 3, reviewed: 3 })
     warnSpy.mockRestore()
   })
@@ -1485,7 +1643,10 @@ describe('runChunked through a real SwarmRunner — binary removal does not conc
     // that --chunk reviews the whole diff (the split never divides a file section).
     expect(lines.join('\n')).not.toMatch(/whole diff|full (diff )?coverage/i)
     expect(lines.at(-1)).toMatch(/binary payloads omitted from 1 section\(s\) \(503 lines\)/)
-    expect(merged.truncation).toBeUndefined()
+    // The omitted payload lines are not in either count: they were never review input.
+    const { originalLines, keptLines } = merged.truncation!
+    expect(originalLines - keptLines).toBe(15)
+    expect(originalLines).toBeLessThan(50)
     const prompts = vi.mocked(provider.chat).mock.calls.map((c) => JSON.stringify(c))
     expect(prompts.some((p) => p.includes('binary content not reviewed'))).toBe(true)
     warnSpy.mockRestore()

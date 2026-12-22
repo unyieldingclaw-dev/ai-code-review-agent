@@ -7,7 +7,7 @@ tags:
   - architecture/decisions
   - patterns/code
   - anti-patterns
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-22
 compaction_generation: 0
 source_type: canonical
 confidence: high
@@ -16,7 +16,7 @@ lineage: []
 
 # System Patterns & Architecture Decisions
 
-**Last Updated**: 2026-11-28
+**Last Updated**: 2026-12-22
 
 ## Architecture Patterns
 
@@ -162,9 +162,9 @@ pre-1.3.0 substring matcher:
 ### Stacked PRs, and Fields That Must Reach Every Formatter (learned 2026-08-26)
 
 Stacked-PR and branch-cleanup hazards, the five surfaces a new `Finding`/`ReviewResult` field must
-reach, release tagging, the `gh pr merge` denial and the single-slot contract file. **Read it
-before stacking PRs, tagging a release, cleaning up branches, or adding a `Finding` or
-`ReviewResult` field:**
+reach, release tagging, the closeout after a merge, the `gh pr merge` denial and the single-slot
+contract file. **Read it after an authorized merge, and before stacking PRs, tagging a release,
+cleaning up branches, or adding a `Finding` or `ReviewResult` field:**
 [`docs/architecture/git-workflow-lessons.md`](../docs/architecture/git-workflow-lessons.md).
 
 ### Falsify Before You Trust It (2026-08-21, reconfirmed through 2026-08-27)
