@@ -20,8 +20,8 @@ lineage: []
 
 ## Current Focus
 
-**2.0.1 is operational. Partial `--chunk` reviews now say so; not released (2026-12-22).** Detail, and
-the owner's dispositions of the gaps against the new brief: `progress.md`.
+**2.0.1 is operational. 2.0.2 is prepared, not released (2026-12-22):** the `--chunk` correction (#136) and stricter
+reading of diff sections and file names. Detail, and the gaps against the new brief: `progress.md`.
 
 **Retired the self-hosted runner `mizzo-local` (2026-11-09).** A public repo should not dispatch jobs
 to the owner's laptop, and the `review.yml` `if:` guard can be bypassed from a fork (`pull_request`

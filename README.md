@@ -390,7 +390,7 @@ Create `ai-review.config.json` in your project root to override defaults:
 **Config field notes:**
 
 - `complexityThreshold`: Cyclomatic complexity number (CCN) threshold passed to `lizard` (`-C`) when it's installed — functions exceeding it are flagged. If omitted, `lizard`'s own default (`15`) applies. Has no effect when `lizard` isn't installed (the LLM-only fallback path uses its own prompt-described thresholds instead).
-- `agentPolicy`: Per-agent include/exclude path rules. An agent runs only when at least one changed file matches its `include` patterns; it is skipped when **all** changed files match its `exclude` patterns. Uses gitignore-style globs. Omitting a rule means the agent always runs.
+- `agentPolicy`: Per-agent include/exclude path rules. An agent runs only when at least one changed file matches its `include` patterns; it is skipped when its `exclude` patterns leave nothing of the diff to review. Text that ACR cannot assign to a file for certain, such as a message between patches or a diff without git's headers, stays in the review and prevents a skip. Uses gitignore-style globs. Omitting a rule means the agent always runs.
 - `verifierModel`: Ollama model used by `--verify-evidence` to cross-check findings (a deliberately separate model/instance from the main review — see `--verify-evidence`'s `--help` text). No CLI flag; config-file only. Defaults to `qwen3:latest`.
 
 **`agentPolicy` example** — skip `license` on non-lockfile changes, restrict `migration-safety` to migration paths:
@@ -431,6 +431,12 @@ keep them:
 }
 ```
 
+**With `--diff <file>` these defaults do not apply.** ACR did not read such a diff from git itself, so it excludes no
+file of it on its own (`--max-lines` and the omission of binary data still apply). So `security` and `adversarial` also
+review documentation in it: the run takes longer, and false findings on documentation can change the exit code.
+Exclusions that you or the project set still apply, but only to text that ACR can assign to a file for certain. ACR says
+on stderr if exclusions of the project folder are applied to the file, and if part of it could not be assigned.
+
 **Optional dependencies (enhance specific agents):** install them outside the projects you review. ACR
 runs git, npm and these tools only from `PATH`, and ignores copies inside the project's repository. (On
 Windows it can also use the npm that came with its own Node.) If the project is your home folder, or part of a
@@ -455,6 +461,8 @@ Negation patterns (`!`) are supported — a file matching `!important.log` is ke
 *.log
 !important.log
 ```
+
+A renamed or copied file is excluded only if both its old and its new name match.
 
 ## Guardrails
 
@@ -486,11 +494,11 @@ Confidence is shown in the markdown report next to each finding.
 
 **No run covers every property of a change.** What the report can and cannot support:
 
-| Basis                | Properties                                                                                                                                                                                      |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Checked by a tool    | Secrets in the changed files (gitleaks, `secrets` agent), and known vulnerabilities in npm packages if the root `package.json` or `package-lock.json` changed (npm audit, `dependencies` agent) |
-| Opinion of the model | Everything else in the [agent table](#agents). Complexity uses lizard's measurements if it is installed, but the model judges them                                                              |
-| Not examined         | Accessibility                                                                                                                                                                                   |
+| Basis                | Properties                                                                                                                                                                                                                  |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Checked by a tool    | Secrets in the changed files found in the project folder (gitleaks, `secrets` agent), and known vulnerabilities in npm packages if the root `package.json` or `package-lock.json` changed (npm audit, `dependencies` agent) |
+| Opinion of the model | Everything else in the [agent table](#agents). Complexity uses lizard's measurements if it is installed, but the model judges them                                                                                          |
+| Not examined         | Accessibility                                                                                                                                                                                                               |
 
 **A tool runs only if its agent is selected.** The `ui` profile has neither of these two agents, `fast` and
 `change-review` have no `dependencies` agent, and `--agents` can leave out both. If the agent runs but
@@ -498,7 +506,10 @@ its tool is missing or gives no usable result, a model looks instead and `toolAv
 
 **gitleaks and npm audit read the files in the project folder, not the diff.** Their results describe the
 reviewed change only if that folder contains it. With `--diff` and a different checkout, the report can
-show a completed tool check of other content.
+show a completed tool check of other content. `used` in `toolAvailability` says that the tool ran on the files
+it was given. It does not prove that every changed file was scanned. For example, gitleaks is not given binary
+files, files of which only the name or mode changed, files that your exclude rules match, files past
+`--max-lines`, changed files missing from the folder, or files whose name ACR could not read.
 
 **Line counts show what was sent to the model, not what it processed.** "Reviewed 2000/6579 lines" and
 `truncation.keptLines` count diff lines sent for review. ACR does not check whether a prompt fitted in the
@@ -557,7 +568,7 @@ Every `--format json` response includes a stable envelope:
 ```json
 {
   "schemaVersion": "ai-review-agent/v1",
-  "toolVersion": "2.0.1",
+  "toolVersion": "2.0.2",
   "profile": "change-review",
   "findings": [],
   "testFiles": [],

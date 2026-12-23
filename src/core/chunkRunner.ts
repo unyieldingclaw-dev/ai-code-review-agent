@@ -4,11 +4,11 @@
 // built on top of the existing review capability, not a change to how that capability itself
 // works. See docs/superpowers/specs/2026-08-16-review-reliability-fixes-design.md, Issue 1.
 //
-// Chunks are split on `diff --git` file boundaries (splitByFileBoundary below), never mid-file --
+// Chunks are split between file sections (splitByFileBoundary below), never mid-file --
 // fixes a real, non-cosmetic bug caught in a pre-merge review of an earlier version of this file,
 // which split on raw line count instead: each chunk's own OrchestratorAgent.synthesize() call
-// computes changedFiles from ONLY that chunk's content, so if a file's `diff --git`/`+++ b/`
-// header landed in chunk N but the hunk body an agent reads from continued into chunk N+1, that
+// computes changedFiles from ONLY that chunk's content, so if a file's header
+// landed in chunk N but the hunk body an agent reads from continued into chunk N+1, that
 // chunk's changedFiles wouldn't include the file, and filterNonexistentFiles would drop any
 // genuine finding an agent reported on it as "likely a hallucinated or malicious finding" --
 // indistinguishable in the output from an actual hallucination. A single file's diff section
@@ -67,7 +67,7 @@ import type {
 import { SEVERITY_RANK, TOOL_LABELS } from './schema.js'
 import { splitByFileBoundary, omitBinaryPatches, describeBinaryOmission } from './diffSplit.js'
 import type { BinaryOmissionResult } from './diffSplit.js'
-import { extractChangedFiles } from './policyFilter.js'
+import { extractTouchedPaths } from './policyFilter.js'
 
 // Re-exported for the existing chunkRunner.test.ts contract tests; defined in diffSplit.ts so
 // leaf consumers (claimSupport) need not import this orchestration module.
@@ -412,7 +412,7 @@ function mergeEvidenceCheckFilter(
 function attributeChunkSkips(result: ReviewResult, chunkDiff: string): ReviewResult {
   const skipped = result.policy?.agentsSkipped ?? []
   if (skipped.length === 0) return result
-  const files = extractChangedFiles(chunkDiff)
+  const files = extractTouchedPaths(chunkDiff).paths
   if (files.length === 0) return result
   const filteredFiles: Partial<Record<AgentName, string[]>> = { ...(result.filteredFiles ?? {}) }
   for (const agent of skipped) {

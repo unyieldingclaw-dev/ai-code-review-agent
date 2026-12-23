@@ -3,26 +3,22 @@
 
 import type { AgentName, PolicyResult } from './schema.js'
 import type { ReviewConfig } from './config.js'
-import { matchPattern } from './ignoreFilter.js'
+import { hasContent, readNames, readOwnText, splitSections } from './diffSplit.js'
+import { filterDiff, matchPattern } from './ignoreFilter.js'
 
 function matchesAny(files: string[], patterns: string[]): boolean {
   return files.some((f) => patterns.some((p) => matchPattern(f, p)))
 }
 
-function matchesAll(files: string[], patterns: string[]): boolean {
-  return files.every((f) => patterns.some((p) => matchPattern(f, p)))
-}
-
 export function evaluatePolicy(
   agents: AgentName[],
-  changedFiles: string[],
+  diff: string,
   config: ReviewConfig
 ): { allowed: AgentName[]; policy: PolicyResult } {
   const policy: PolicyResult = { agentsSkipped: [], reason: {} }
 
-  if (!config.agentPolicy || changedFiles.length === 0) {
-    return { allowed: agents, policy }
-  }
+  if (!config.agentPolicy) return { allowed: agents, policy }
+  const touched = extractTouchedPaths(diff)
 
   const allowed: AgentName[] = []
   for (const agent of agents) {
@@ -32,9 +28,13 @@ export function evaluatePolicy(
       continue
     }
 
-    // include: agent only runs if at least one changed file matches
+    // include: agent only runs if at least one changed file matches, or if the list may lack a file
     if (rule.include && rule.include.length > 0) {
-      if (!matchesAny(changedFiles, rule.include)) {
+      if (
+        touched.complete &&
+        touched.paths.length > 0 &&
+        !matchesAny(touched.paths, rule.include)
+      ) {
         policy.agentsSkipped.push(agent)
         policy.reason[agent] =
           `no changed files matched include patterns: ${rule.include.join(', ')}`
@@ -42,9 +42,10 @@ export function evaluatePolicy(
       }
     }
 
-    // exclude: agent is skipped if ALL changed files match exclude patterns
+    // exclude: agent is skipped if the rule leaves nothing of the diff to review
     if (rule.exclude && rule.exclude.length > 0) {
-      if (matchesAll(changedFiles, rule.exclude)) {
+      const left = filterDiff(diff, { excludes: rule.exclude, includes: rule.include ?? [] })
+      if (left !== diff && !hasContent(left)) {
         policy.agentsSkipped.push(agent)
         policy.reason[agent] =
           `all changed files matched exclude patterns: ${rule.exclude.join(', ')}`
@@ -58,14 +59,28 @@ export function evaluatePolicy(
   return { allowed, policy }
 }
 
-/** Extract changed file paths from a unified diff string */
+// With such a path a tool could open a file outside the project: an absolute one, one with `..`, or on
+// Windows one with a drive letter or a network share. A backslash separates folders there; elsewhere
+// it only marks a name that is still in git's quoted form.
+const LEAVES_PROJECT = /^\/|\\|(?:^|\/)\.\.(?:\/|$)/
+const leavesProject = (file: string) =>
+  LEAVES_PROJECT.test(file) || (process.platform === 'win32' && /^[A-Za-z]:/.test(file))
+
+/** The files with changed text that exist after the change: those a tool can open or a line can cite. */
 export function extractChangedFiles(diff: string): string[] {
-  const files = new Set<string>()
-  const lines = diff.split('\n')
-  for (const line of lines) {
-    // Match: +++ b/path/to/file
-    const m = line.match(/^\+\+\+ b\/(.+)$/)
-    if (m && m[1] !== '/dev/null') files.add(m[1])
+  const files = splitSections(diff).flatMap((section) => readNames(section).patched)
+  return [...new Set(files)].filter((file) => !leavesProject(file))
+}
+
+/**
+ * Every path the diff touches, with deleted, renamed (old and new name), binary and mode-only files:
+ * the names that a finding may give. `complete` is true only if every part of the diff is proven to
+ * belong to one of them.
+ */
+export function extractTouchedPaths(diff: string): { paths: string[]; complete: boolean } {
+  const parts = splitSections(diff)
+  return {
+    paths: [...new Set(parts.flatMap((part) => readNames(part).touched))],
+    complete: !parts.some((part) => hasContent(readOwnText(part)?.rest ?? part)),
   }
-  return [...files]
 }

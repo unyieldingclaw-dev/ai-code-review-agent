@@ -4,9 +4,13 @@ import type { ReviewResult } from '../../src/core/schema.js'
 
 // Mock child_process so tests never shell out to git. The question for git's version is answered here, so
 // that mockSpawnSync sees only the other calls.
-const { git, mockSpawnSync } = vi.hoisted(() => ({
+const { git, mockSpawnSync, files, project, DEFAULT_POLICY } = vi.hoisted(() => ({
   git: { version: '' },
   mockSpawnSync: vi.fn(),
+  // Contents by the end of the path; `project` is what ai-review.config.json sets.
+  files: {} as Record<string, string>,
+  project: {} as object,
+  DEFAULT_POLICY: { security: { exclude: ['**/*.md'] } },
 }))
 vi.mock('child_process', () => ({
   spawnSync: (program: string, args: string[], options: object) =>
@@ -34,6 +38,9 @@ vi.mock('fs', async (importOriginal) => {
       // Three file sections of 5 lines each, for the --chunk exit code tests.
       if (String(path).endsWith('three-sections.diff'))
         return ['a', 'b', 'c'].map((f) => `diff --git a/${f} b/${f}\n+1\n+2\n+3\n+4\n`).join('')
+      const known = Object.keys(files).find((end) => String(path).endsWith(end))
+      if (known) return files[known]
+      if (String(path).endsWith('.aiignore')) return ''
       return '+ added line\n- removed line'
     }),
     mkdirSync: vi.fn(),
@@ -93,6 +100,7 @@ vi.mock('../../src/core/llm/ollamaProvider.js', () => ({
 // config in place (e.g. --timeout sets agentTimeoutMs/timeoutScalingEnabled directly on it),
 // so a shared object reference here would leak mutations from one test into the next.
 vi.mock('../../src/core/config.js', () => ({
+  DEFAULT_CONFIG: { agentPolicy: DEFAULT_POLICY },
   loadConfig: vi.fn().mockImplementation(function () {
     return {
       model: 'devstral:latest',
@@ -118,6 +126,7 @@ vi.mock('../../src/core/config.js', () => ({
       verifyEvidence: false,
       verifierModel: 'qwen3:latest',
       verifyEvidenceSeverity: 'high',
+      ...project,
     }
   }),
 }))
@@ -1016,5 +1025,89 @@ describe('--write-tests path containment (Layer B backstop)', () => {
     expect(writeFileSyncMock).toHaveBeenCalledTimes(1)
     expect(String(writeFileSyncMock.mock.calls[0][0])).toContain('foo.test.ts')
     expect(stderr).toMatch(/outside (the )?project|escapes project|traversal/i)
+  })
+})
+
+// ACR did not read a diff from --diff out of git itself, so it cannot know what wrote it.
+describe('exclusions on a diff from --diff', () => {
+  const section = (f: string) =>
+    `diff --git a/${f} b/${f}\n--- a/${f}\n+++ b/${f}\n@@ -1 +1 @@\n-x\n+y\n`
+  const APPLIED = /exclusions of the project folder .* are applied/
+  const KEPT = /could not be assigned to a file for certain/
+  const run = async (config: object, args: string[], extra: Record<string, string> = {}) => {
+    for (const key of Object.keys(files)) delete files[key]
+    for (const key of Object.keys(project)) delete (project as Record<string, unknown>)[key]
+    Object.assign(files, { 'git.diff': section('a.md'), 'other.diff': `text\n${section('a.md')}` })
+    Object.assign(files, extra)
+    Object.assign(project, config)
+    vi.resetModules() // the parser keeps the options of an earlier run
+    const { stderr, stdout } = await runCli(args)
+    return { stderr, stdout, config: MockSwarmRunner.mock.calls.at(-1)![0] }
+  }
+
+  it('does not use the built-in exclusions there, and says nothing about them', async () => {
+    const defaults = { agentPolicy: DEFAULT_POLICY }
+    const supplied = await run(defaults, ['--diff', 'other.diff'])
+    expect(supplied.config.agentPolicy).toBeUndefined()
+    expect(supplied.stderr).not.toMatch(APPLIED)
+    expect(supplied.stderr).not.toMatch(KEPT)
+    // The default itself stays, for the next run and for what ACR reads from git.
+    expect(DEFAULT_POLICY).toEqual({ security: { exclude: ['**/*.md'] } })
+    for (const args of [[], ['--dir', 'x']]) {
+      expect((await run(defaults, args)).config.agentPolicy).toBe(DEFAULT_POLICY)
+    }
+  })
+
+  it('leaves the selection of agents alone', async () => {
+    const { config } = await run({}, ['--diff', 'git.diff', '--agents', 'secrets'])
+    expect(config.agents).toEqual(['secrets'])
+  })
+
+  it.each([
+    ['agentPolicy', { agentPolicy: { security: { exclude: ['**/*.md'] } } }, {}],
+    ['an include rule', { agentPolicy: { license: { include: ['package.json'] } } }, {}],
+    ['ignorePaths', { ignorePaths: ['dist/**'] }, {}],
+    ['.aiignore', {}, { '.aiignore': '# note\ndist/\n' }],
+  ])('uses the exclusions of the project folder and says so: %s', async (_what, config, extra) => {
+    const supplied = await run(config, ['--diff', 'git.diff'], extra as Record<string, string>)
+    expect(supplied.config).toMatchObject(config)
+    expect(supplied.stderr).toMatch(APPLIED)
+    expect(supplied.stderr).not.toMatch(KEPT)
+    expect(supplied.stdout).not.toMatch(APPLIED)
+    const acquired = await run(config, [], extra as Record<string, string>)
+    expect(acquired.stderr).not.toMatch(APPLIED)
+  })
+
+  it('runs with an empty value in the project configuration', async () => {
+    for (const config of [{ agentPolicy: { security: null } }, { ignorePaths: null }]) {
+      const { stderr } = await run(config, ['--diff', 'git.diff'])
+      expect(MockSwarmRunner).toHaveBeenCalled()
+      expect(stderr).not.toMatch(APPLIED)
+      MockSwarmRunner.mockClear()
+    }
+  })
+
+  it('does not call the operator’s own --ignore an exclusion of the project folder', async () => {
+    const { stderr, config } = await run({}, ['--diff', 'git.diff', '--ignore', 'dist/**'])
+    expect(config.ignorePaths).toEqual(['dist/**'])
+    expect(stderr).not.toMatch(APPLIED)
+    expect(stderr).not.toMatch(KEPT)
+  })
+
+  it('says when a part stays because it cannot be assigned to a file, if an exclusion is set', async () => {
+    const ignore = ['--diff', 'other.diff', '--ignore', '*.md']
+    expect((await run({}, ignore)).stderr).toMatch(KEPT)
+    const policy = { agentPolicy: { security: { exclude: ['*.md'] } } }
+    expect((await run(policy, ['--diff', 'other.diff'])).stderr).toMatch(KEPT)
+    for (const config of [{}, { agentPolicy: { security: {} } }]) {
+      expect((await run(config, ['--diff', 'other.diff'])).stderr).not.toMatch(KEPT)
+    }
+    // It must not promise a review: --max-lines, for example, can still cut that part.
+    expect((await run({}, ignore)).stderr).not.toMatch(/reviewed/)
+    // Names that git quotes and the commit lines of a packet are not in doubt.
+    const quoted = section('a.md').replace(/[ab]\/a\.md/g, (n) => `"${n[0]}/\\303\\251.md"`)
+    const packet = `${quoted}\ncommit ${'a1'.repeat(20)}\n${section('a.md')}`
+    const known = await run({}, ignore, { 'other.diff': packet })
+    expect(known.stderr).not.toMatch(KEPT)
   })
 })

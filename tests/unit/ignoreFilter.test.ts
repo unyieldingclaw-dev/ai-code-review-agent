@@ -49,6 +49,82 @@ describe('filterDiff', () => {
   })
 })
 
+describe('filterDiff reads structure from headers, not from file content', () => {
+  const head =
+    'diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1,3 @@\n x\n'
+
+  it.each([
+    ['CR', '\r'],
+    ['U+2028', '\u2028'],
+    ['U+2029', '\u2029'],
+  ])('keeps added code after a header-like text that follows %s', (_name, sep) => {
+    const diff = `${head}+//${sep}diff --git a/n.md b/n.md\n+code()\n`
+    expect(filterDiff(diff, ['**/*.md'])).toBe(diff)
+  })
+
+  it('does not take a path from added or removed lines', () => {
+    const quoted = head
+      .replaceAll('a/src/a.ts', '"a/t\\ta.ts"')
+      .replaceAll('b/src/a.ts', '"b/t\\ta.ts"')
+    const body = '--- a/n.md\n+++ b/n.md\n+code()\n'
+    for (const diff of [head + body, quoted + body]) {
+      expect(filterDiff(diff, ['**/*.md'])).toBe(diff)
+    }
+  })
+
+  it('keeps a conflict section that follows an excluded file', () => {
+    const conflict =
+      'diff --cc src/b.ts\nindex 1,2..0\n--- a/src/b.ts\n+++ b/src/b.ts\n@@@ -1 -1 +1 @@@\n++code()\n'
+    expect(filterDiff(makeDiff(['a.md']) + conflict, ['**/*.md'])).toBe(conflict)
+    // Its hunks are not counted, so a conflict in an excluded file is kept as well.
+    expect(filterDiff(conflict + makeDiff(['c.ts']), ['*.ts'])).toBe(conflict)
+  })
+
+  // Guard: passes before and after.
+  it('keeps a file whose name stays quoted, and still excludes from CRLF patches', () => {
+    const quoted =
+      'diff --git "a/t\\tb.md" "b/t\\tb.md"\n--- "a/t\\tb.md"\n+++ "b/t\\tb.md"\n@@ -1 +1 @@\n+x\n'
+    expect(filterDiff(quoted, ['**/*.md'])).toBe(quoted)
+    const crlf = (f: string) => makeDiff([f]).replace(/\n/g, '\r\n')
+    expect(filterDiff(crlf('n.md') + crlf('a.ts'), ['**/*.md'])).toBe(crlf('a.ts'))
+  })
+
+  it('removes only the text of the excluded file, not what follows it', () => {
+    const text = '\ncommit 1\n--- a/src/b.ts\n+++ b/src/b.ts\n@@ -1 +1 @@\n-x\n+code()\n'
+    const md = makeDiff(['a.md']).replace('+change', '-x\n+change')
+    expect(filterDiff(makeDiff(['a.ts']) + md + text + md, ['**/*.md'])).toBe(
+      makeDiff(['a.ts']) + text
+    )
+    // Text kept after one file can come to stand after another; a second run must not take it for that one's.
+    const mode = 'diff --git a/m.md b/m.md\nold mode 100644\nnew mode 100755\n'
+    for (const rest of [text.slice(10), text]) {
+      const once = filterDiff(mode + md + rest, ['a.md'])
+      expect(filterDiff(once, ['**/*.md'])).toContain('code()')
+    }
+  })
+
+  it('excludes deleted files, and renamed files only if both names are excluded', () => {
+    const deleted =
+      'diff --git a/d.md b/d.md\ndeleted file mode 100644\n--- a/d.md\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n'
+    const renamed = (from: string, to: string, body = '') =>
+      `diff --git a/${from} b/${to}\nsimilarity index 90%\nrename from ${from}\nrename to ${to}\n${body}`
+    const edit = '--- a/o.ts\n+++ b/n.md\n@@ -1 +1 @@\n-x\n+y\n'
+    expect(filterDiff(deleted + renamed('o.md', 'n.md') + makeDiff(['a.ts']), ['**/*.md'])).toBe(
+      makeDiff(['a.ts'])
+    )
+    for (const kept of [
+      renamed('o.ts', 'n.md'),
+      renamed('o.ts', 'n.md', edit),
+      renamed('o.md', 'n.ts'),
+    ]) {
+      expect(filterDiff(kept, ['**/*.md'])).toBe(kept)
+    }
+    // Negation wins if it matches either name.
+    const patterns = { excludes: ['**/*.md'], includes: ['o.md'] }
+    expect(filterDiff(renamed('o.md', 'n.md'), patterns)).toBe(renamed('o.md', 'n.md'))
+  })
+})
+
 describe('matchPattern', () => {
   // `**/` must mean "zero or more directories, including none" per the gitignore spec --
   // `**/*.md` matching only nested files (docs/README.md) and not a root-level README.md would
