@@ -1231,6 +1231,13 @@ describe('omitBinaryPatches — recognised payloads', () => {
 })
 
 describe('omitBinaryPatches — ordinary text is preserved with no warning', () => {
+  it('does not count a conflict section after a binary one as part of it', () => {
+    const conflict = 'diff --cc c.txt\nindex 1,2..0\nGIT binary patch\n'
+    const r = omitBinaryPatches(BIN_SECTION + conflict)
+    expect(r).toMatchObject({ omittedSections: 1, malformedSections: 0 })
+    expect(r.diff.endsWith(conflict)).toBe(true)
+  })
+
   it('never inspects a preamble before the first diff --git, even one holding the marker', () => {
     const preamble = 'From abc\nSubject: x\n\nGIT binary patch\nliteral 3\n\n'
     const r = omitBinaryPatches(preamble + TEXT_A)
@@ -1869,4 +1876,113 @@ describe('runChunked — /change-review packets (real SwarmRunner, stub model)',
     },
     60_000
   )
+})
+
+describe('runChunked — sections and paths come from headers (real SwarmRunner, stub model)', () => {
+  // The stub reports the finding only if it is sent the code, as a model would.
+  const run = async (diff: string, response: string, maxDiffLines: number) => {
+    const provider: LLMProvider = {
+      chat: vi.fn(async (messages) =>
+        JSON.stringify(messages).includes('code()') ? response : '[]'
+      ),
+      ping: vi.fn().mockResolvedValue({ ok: true }),
+    }
+    const runner = new SwarmRunner(
+      { ...DEFAULT_CONFIG, agents: ['security', 'correctness'] as AgentName[], maxDiffLines },
+      provider
+    )
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const merged = await runChunked(runner, { diff }, maxDiffLines, 15)
+    const lines = warnLines(warnSpy)
+    warnSpy.mockRestore()
+    errorSpy.mockRestore()
+    const prompts = vi.mocked(provider.chat).mock.calls.map(([m]) => m.map((x) => x.content).join())
+    return { merged, lines, prompts }
+  }
+  const finding = (files: string[]) =>
+    JSON.stringify(
+      files.map((file) => ({
+        severity: 'medium',
+        basis: 'VERIFIED',
+        confidence: 80,
+        file,
+        line: 3,
+        title: 'Real',
+        detail: 'detail',
+        suggestion: 'suggestion',
+      }))
+    )
+
+  it('keeps a finding on a file whose content looks like another section', async () => {
+    const diff =
+      'diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1,4 @@\n x\n' +
+      '+//\u2028diff --git a/src/b.ts b/src/b.ts\n+++ b/src/b.ts\n+code()\n'
+    // 9 lines: the whole section fits, but read as two sections it would become two chunks.
+    const { merged, lines } = await run(diff, finding(['src/a.ts']), 9)
+    expect(merged.findings.map((f) => f.file)).toEqual(['src/a.ts'])
+    expect(merged.hallucinationFilter).toBeUndefined()
+    expect(lines[0]).toMatch(/prepared 1 chunk\(s\)/)
+  })
+
+  it('reads a quoted name the same way in the whole diff and in each chunk', async () => {
+    const quoted =
+      'diff --git "a/src/\\303\\251.ts" "b/src/\\303\\251.ts"\n--- "a/src/\\303\\251.ts"\n' +
+      '+++ "b/src/\\303\\251.ts"\n@@ -1 +1 @@\n-x\n+code()\n'
+    const md = 'diff --git a/n.md b/n.md\n--- a/n.md\n+++ b/n.md\n@@ -1 +1 @@\n-x\n+y\n'
+    const response = finding(['src/é.ts', 'src/elsewhere.ts'])
+    const { merged, prompts } = await run(quoted + md, response, 7)
+    expect(merged.chunking).toEqual({ total: 2, reviewed: 2 })
+    expect(merged.findings.map((f) => f.file)).toEqual(['src/é.ts'])
+    expect(new Set(merged.hallucinationFilter?.dropped.map((d) => d.file))).toEqual(
+      new Set(['src/elsewhere.ts'])
+    )
+    expect(merged.filteredFiles).toEqual({ security: ['n.md'] })
+    const withCode = prompts.filter((prompt) => prompt.includes('code()'))
+    expect(withCode).toHaveLength(2)
+    for (const prompt of withCode) expect(prompt).toContain('diff --git a/src/é.ts b/src/é.ts')
+  })
+
+  it.each([
+    [
+      'a conflict',
+      'diff --cc src/b.ts\nindex 1,2..0\n--- a/src/b.ts\n+++ b/src/b.ts\n@@@ -1 -1 +1 @@@\n++code()\n',
+    ],
+    ['a patch without a `diff` line', '--- a/src/b.ts\n+++ b/src/b.ts\n@@ -1 +1 @@\n-x\n+code()\n'],
+    ['a submodule', 'Submodule src/b.ts 5dde120...a37a161 (code())\n'],
+  ])('sends the code to every agent and keeps a finding on it: %s', async (_name, change) => {
+    const md = 'diff --git a/n.md b/n.md\n--- a/n.md\n+++ b/n.md\n@@ -1 +1 @@\n-x\n+y\n'
+    // 13 lines keep every section whole; two of them do not fit in one chunk.
+    for (const max of [13, 100]) {
+      const { merged, prompts } = await run(md + change, finding(['src/b.ts']), max)
+      expect(prompts.filter((prompt) => prompt.includes('code()'))).toHaveLength(2)
+      expect(new Set(merged.findings.map((f) => f.file))).toEqual(new Set(['src/b.ts']))
+    }
+  })
+
+  it('records a skip once if every chunk has only excluded files, deleted ones too', async () => {
+    const deleted = (f: string) =>
+      `diff --git a/${f} b/${f}\ndeleted file mode 100644\n--- a/${f}\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n`
+    const { merged } = await run(deleted('a.md') + deleted('b.md'), '[]', 7)
+    expect(merged.policy?.agentsSkipped).toEqual(['security'])
+    expect(merged.filteredFiles).toBeUndefined()
+  })
+
+  it('excludes a file with a space in its name in every chunk', async () => {
+    const md = (f: string) =>
+      `diff --git a/${f} b/${f}\n--- a/${f}\t\n+++ b/${f}\t\n@@ -1 +1 @@\n-x\n+y\n`
+    const { merged } = await run(md('a a.md') + md('b b.md'), '[]', 7)
+    expect(merged.chunking).toEqual({ total: 2, reviewed: 2 })
+    expect(merged.policy?.agentsSkipped).toEqual(['security'])
+  })
+
+  it('records a deleted excluded file of a chunk that an agent skipped', async () => {
+    const deletedMd =
+      'diff --git a/old.md b/old.md\ndeleted file mode 100644\n--- a/old.md\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n'
+    const code =
+      'diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n'
+    const { merged } = await run(deletedMd + code, '[]', 7)
+    expect(merged.chunking).toEqual({ total: 2, reviewed: 2 })
+    expect(merged.filteredFiles).toEqual({ security: ['old.md'] })
+  })
 })

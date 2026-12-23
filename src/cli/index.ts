@@ -6,7 +6,11 @@ import { fileURLToPath } from 'url'
 import { join, resolve, dirname } from 'path'
 import { SwarmRunner } from '../core/runner.js'
 import { runChunked } from '../core/chunkRunner.js'
-import { loadConfig } from '../core/config.js'
+import { loadConfig, DEFAULT_CONFIG } from '../core/config.js'
+import type { ReviewConfig } from '../core/config.js'
+import { normalizeHeaders } from '../core/diffSplit.js'
+import { loadIgnorePatterns } from '../core/ignoreFilter.js'
+import { extractTouchedPaths } from '../core/policyFilter.js'
 import { isPathWithin } from '../core/filePath.js'
 import { OllamaProvider } from '../core/llm/ollamaProvider.js'
 import { formatMarkdown, formatJson, formatSarif, formatGithubAnnotations } from './formatter.js'
@@ -262,6 +266,7 @@ program
           process.exitCode = 1
           return
         }
+        if (options.diff) limitExclusions(config, diff, projectPath, options.ignore)
 
         const provider = new OllamaProvider(config.ollamaUrl, config.model)
         // Deliberately a separate OllamaProvider instance/model from the main review's --
@@ -503,6 +508,39 @@ function getDiff(diffFile?: string, dir?: string): string {
   const staged = gitSync('.', ['diff', '--staged'])
   if (staged.trim()) return staged
   return gitSync('.', ['diff'])
+}
+
+// For a diff from --diff, which ACR did not read from git itself, so it cannot know what wrote it.
+// The built-in exclusions are switched off: ACR excludes no file of such a diff on its own. Those
+// that the user or the project set still apply, but only to text that is proven to belong to a file
+// they match (see readOwnText), and the run says so. The project's are named as such, because the
+// project folder may hold the change under review.
+function limitExclusions(
+  config: ReviewConfig,
+  diff: string,
+  projectPath: string,
+  operatorIgnores: string[]
+): void {
+  // loadConfig passes the default object itself on unless the project sets a policy.
+  if (config.agentPolicy === DEFAULT_CONFIG.agentPolicy) config.agentPolicy = undefined
+
+  const isProjects =
+    loadIgnorePatterns(projectPath).excludes.length > 0 ||
+    (config.ignorePaths?.length ?? 0) > operatorIgnores.length ||
+    Object.values(config.agentPolicy ?? {}).some((r) => r?.include?.length || r?.exclude?.length)
+  if (isProjects) {
+    console.error(
+      '[ai-review] The exclusions of the project folder (.aiignore, ai-review.config.json) are applied ' +
+        'to this --diff file, so some agents may not see all of it.'
+    )
+  }
+  const hasExclusions = isProjects || operatorIgnores.length > 0
+  if (hasExclusions && !extractTouchedPaths(normalizeHeaders(diff)).complete) {
+    console.error(
+      '[ai-review] Part of this --diff file could not be assigned to a file for certain. Exclusions are ' +
+        'not meant to remove that part; if the review must be complete, check it yourself.'
+    )
+  }
 }
 
 export function checkForUpdates(): void {

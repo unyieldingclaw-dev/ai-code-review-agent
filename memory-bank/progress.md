@@ -22,13 +22,28 @@ lineage: []
 > [the progress archive](../docs/archive/progress-2026-06-to-2026-11-history.md) and
 > [the 2026-11 progress archive](../docs/archive/progress-2026-11-completed-work.md).
 
+## 🔄 2.0.2 prepared: diff sections and file names are read more strictly (2026-12-22)
+
+Two readers in `src/core/diffSplit.ts` with opposite jobs; do not merge them. `readNames` lists generously the files a
+part of a diff may be about, for findings and tools. `readOwnText` alone decides what an exclude rule may remove, only
+text proven to belong to the file, and returns the rest. An agent is skipped only if that leaves nothing
+(`hasContent`), never because of a list of names. For `--diff <file>`, `limitExclusions` in `src/cli/index.ts`
+switches the built-in excludes off: ACR did not read that diff from git and excludes nothing on its own.
+`normalizeHeaders` runs only in `applyIgnoreFilter` and must be safe to run twice, because `--chunk` does.
+`extractTouchedPaths` lists what a finding may name; `extractChangedFiles` lists only files a tool can open.
+**Limits:** gitleaks `used` still does not prove that every changed file was scanned. `filteredFiles` can miss a file
+that one patch of a packet excludes and another keeps. Comments in `orchestrator.ts` still name `extractChangedFiles` as
+the source of its file list. Exclusions on a `--diff` file have accepted exceptions: README, "Limits of exclusions on a
+`--diff` file". They were accepted by the owner as limits; they are not proof that the rule holds.
+**Next, each separately authorized:** push, merge, tag, publish, operational install.
+
 ## ✅ Partial `--chunk` reviews say so (2026-12-22)
 
 `mergeResults` dropped `truncation`, so a `--chunk` run with a cut file section looked complete and could exit 0.
 It now carries whole-diff line counts and exits 3 unless 2 or 1 applies; every report format already read the field.
 Parked since 2026-09-01 because PMB branches on exit 3; PMB's row 3 has since been corrected to fit. Consumer
 effects: `CHANGELOG.md`; history: [the archived entry](../docs/archive/progress-2026-12-chunk-truncation-gap.md).
-**Open:** not in a release, so the installed 2.0.1 still has the gap. The runner counts the newline that ends a file
+Merged as #136 (`eee6c16`); to be released in 2.0.2, so the installed 2.0.1 still has the gap. The runner counts the newline that ends a file
 section as a line. So for every cut section that ends in one, its stderr line counts one more than the `--chunk`
 summary and the report. A section of exactly `--max-lines` lines is called cut there, and exits 3 without `--chunk`.
 

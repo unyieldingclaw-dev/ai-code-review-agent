@@ -23,7 +23,7 @@ import { mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'fs'
 import { join } from 'path'
 import { SwarmRunner, scaleAgentTimeout, recordToolAvailability } from '../../src/core/runner.js'
 import { formatRunTiming } from '../../src/core/timingReport.js'
-import { DEFAULT_CONFIG } from '../../src/core/config.js'
+import { DEFAULT_CONFIG, loadConfig } from '../../src/core/config.js'
 import { formatMarkdown } from '../../src/cli/formatter.js'
 import { BaseAgent } from '../../src/core/agents/base.js'
 import type { LLMProvider } from '../../src/core/llm/provider.js'
@@ -1928,5 +1928,267 @@ describe('timing under retries -- the defect the review caught', () => {
     const t = (await runner.run({ diff: '+a' })).timings![0]!
     expect(t.agents).toHaveLength(2)
     expect(t.agents.every((a) => a.status === 'timeout')).toBe(true)
+  })
+})
+
+// The default agentPolicy excludes **/*.md for security and adversarial. These go through the real
+// runner with default settings, because that is where a file could drop out of a review unnoticed.
+describe('SwarmRunner — default settings leave no changed file out unnoticed', () => {
+  const REPO = join(process.cwd(), 'tests', 'tmp-diff-coverage')
+  const MD = 'diff --git a/n.md b/n.md\n--- a/n.md\n+++ b/n.md\n@@ -1 +1 @@\n-x\n+y\n'
+  const HEAD =
+    'diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1,3 @@\n x\n'
+  const quotedName = (body: string) =>
+    'diff --git "a/src/\\303\\251.ts" "b/src/\\303\\251.ts"\n--- "a/src/\\303\\251.ts"\n' +
+    `+++ "b/src/\\303\\251.ts"\n@@ -1 +1,3 @@\n x\n${body}`
+  const DELETED =
+    'diff --git a/src/auth.ts b/src/auth.ts\ndeleted file mode 100644\n--- a/src/auth.ts\n' +
+    '+++ /dev/null\n@@ -1 +0,0 @@\n-code()\n'
+  const RENAMED =
+    'diff --git a/src/code().ts b/src/z.ts\nsimilarity index 100%\nrename from src/code().ts\n' +
+    'rename to src/z.ts\n'
+  const CONFLICT =
+    'diff --cc src/b.ts\nindex 1,2..0\n--- a/src/b.ts\n+++ b/src/b.ts\n@@@ -1 -1 +1 @@@\n++code()\n'
+  const LOOKALIKE = '--- a/x.md\n+++ b/x.md\n@@ -1 +1 @@\n'
+  const PASTED = '--- a/src/k.ts\n+++ b/src/k.ts\n@@ -1 +1,2 @@\n x\n+code()\n'
+  const DATE = '\t2026-12-22 10:00:00 +0000'
+  const PLAIN_MD = MD.slice(MD.indexOf('---'))
+  const DATED_MD = 'diff -ru a/n.md b/n.md\n' + PLAIN_MD.replaceAll('/n.md', '/n.md' + DATE)
+  const BAD_ESCAPE = PASTED.replace(/([ab])\/src\/k.ts/g, '"$1/bin/run\\456md"')
+  const AGENTS = ['security', 'adversarial', 'correctness'] as AgentName[]
+
+  afterEach(() => rmSync(REPO, { recursive: true, force: true }))
+
+  const review = async (diff: string, response = '[]', agents = AGENTS, projectPath?: string) => {
+    const provider = makeProvider(response)
+    const result = await new SwarmRunner({ ...DEFAULT_CONFIG, agents }, provider).run({
+      diff,
+      projectPath,
+    })
+    const prompts = vi
+      .mocked(provider.chat)
+      .mock.calls.map(([messages]) => messages.map((m) => m.content).join('\n'))
+    return { result, prompts }
+  }
+
+  it.each([
+    ['a header-like text after CR', `${HEAD}+//\rdiff --git a/n.md b/n.md\n+code()\n`],
+    ['a header-like text after U+2028', `${HEAD}+//\u2028diff --git a/n.md b/n.md\n+code()\n`],
+    ['a header-like text after U+2029', `${HEAD}+//\u2029diff --git a/n.md b/n.md\n+code()\n`],
+    ['header-like added lines and a quoted name', quotedName('+++ b/n.md\n+code()\n')],
+    ['a quoted name next to Markdown', quotedName('+code()\n') + MD],
+    ['a deletion next to Markdown', MD + DELETED],
+    ['a pure rename next to Markdown', MD + RENAMED],
+    ['a conflict next to Markdown', MD + CONFLICT],
+    ['a submodule line next to Markdown', `${MD}Submodule code() 5dde120...a37a161 (new)\n`],
+    // Guard: passes before and after; the parts are tested in diffSplit.test.ts.
+    ['a BOM and CRLF', `\uFEFF${(HEAD + '+code()\n' + MD).replace(/\n/g, '\r\n')}`],
+    ['a BOM before a deletion', `\uFEFF${DELETED}${MD}`],
+    ['a rename followed by text that looks like a header', `${RENAMED}${LOOKALIKE}${MD}`],
+    ['the same in a CRLF patch', `${RENAMED}\n${LOOKALIKE}${MD}`.replace(/\n/g, '\r\n')],
+    ['a patch without a `diff` line after Markdown', `${MD}\ntext\n${PASTED}`],
+    ['a patch without a `diff` line right after Markdown', MD + PASTED],
+    ['a BOM in the middle', `${MD}\uFEFF${HEAD}+code()\n`],
+    ['a BOM before a rename in the middle', `${MD}\uFEFF${RENAMED}`],
+    ['a header that names two files', MD.replaceAll(/(?<=(---|\+\+\+) [ab]\/)n.md/g, 'code().ts')],
+    ['a file name that ends at a tab', PASTED.replaceAll('k.ts', 'k.ts\t.md')],
+    ['a file name that ends at a CR', PASTED.replaceAll('k.ts', 'k.ts\r.md')],
+    ['a CR inside a name of a section', `${HEAD}+code()\n`.replaceAll('src/a.ts', 'src/a.ts\r.md')],
+    [
+      'a rename to a name with a tab',
+      'diff --git a/a.md b/x.md\nrename from a.md\nrename to x.md\t.ts\n@@ -1 +1 @@\n-x\n+code()\n',
+    ],
+    ['a hunk header in a message', `${MD}text\n@@ -1,99 +1,99 @@ f\n\n${PASTED}`],
+    ['a hunk header in a message that fits', `${MD}text\n@@ -1,2 +1,2 @@ f\n\n${PASTED}`],
+    ['a hunk that claims too many lines', `${MD.replace('-1 +1', '-1,9 +1,9')}${PASTED}`],
+    ['a deletion in a plain unified diff', DELETED.split('\n').slice(2).join('\n') + MD],
+    ['a normal diff after Markdown', `${MD}diff -r a/k.ts b/k.ts\n1c1\n< x\n---\n> code()\n`],
+    ['an indented patch after Markdown', MD + PASTED.replace(/^(?=.)/gm, '  ')],
+    [
+      'a mail in quoted-printable',
+      `${MD}-- \n2.40.0\n\n${PASTED.replace('---', '=2D--').replace('+++', '=2B++')}`,
+    ],
+    ['the binary line of another file', `${MD}Binary files a/code() and b/code() differ\n`],
+    ['a header line git does not write', MD.replace('---', 'index code()\n---')],
+    [
+      'a file that is only called /dev/null',
+      'diff --git a/n.md b/n.md\n--- a/n.md\n+++ /dev/null\n@@ -1 +1 @@\n-x\n+code()\n',
+    ],
+    ['a copy of a source file', RENAMED.replaceAll('rename', 'copy').replaceAll('z.ts', 'z.md')],
+    ['a rename to Markdown', RENAMED.replaceAll('z.ts', 'z.md')],
+    ['a commit line with more text', `${MD}\ncommit ${'a'.repeat(40)} code()\n${MD}`],
+    ['a hunk header after one file line', `${MD}+++ b/x.md\n@@ -1,99 +1,99 @@\n\n${PASTED}`],
+    ['a file that `diff -r` found on one side only', `${DATED_MD}Only in a/src: code().ts\n`],
+    ['the same without dates', `${PLAIN_MD}Only in a/src: code().ts\n`],
+    ['the same after a section', `${MD}Only in a/src: code().ts\n`],
+    ['a binary file in `diff -r` output', `${PLAIN_MD}Binary files a/code() and b/code() differ\n`],
+    ['a dated name with a tab', PASTED.replaceAll('k.ts', `k.md\t.ts${DATE}`)],
+    ['the same after a section', MD + PASTED.replaceAll('src/k.ts', `n.md\t.ts${DATE}`)],
+    [
+      'the same in a section',
+      `diff --git a/n.md b/n.md\nmode x\n${PASTED.replaceAll('src/k.ts', `n.md\t.ts${DATE}`)}`,
+    ],
+    [
+      'an escape git does not decode',
+      `diff --git ${BAD_ESCAPE.split('\n')[0].slice(4)} "b/bin/run\\456md"\n${BAD_ESCAPE}`,
+    ],
+    ['the same without a `diff` line', BAD_ESCAPE],
+    [
+      'a file line pair without a name',
+      `${MD}--- /dev/null\n+++ /dev/null\n@@ -0,0 +1 @@\n+code()\n`,
+    ],
+  ])('sends the code to every agent: %s', async (_name, diff) => {
+    const { result, prompts } = await review(diff)
+    expect(result.policy).toBeUndefined()
+    expect(Object.keys(result.agentStatus ?? {}).sort()).toEqual([...AGENTS].sort())
+    expect(prompts).toHaveLength(3)
+    for (const prompt of prompts) expect(prompt).toContain('code()')
+  })
+
+  it.each([
+    ['a non-ASCII name', quotedName('+code()\n') + MD, 'src/é.ts'],
+    ['a deleted file', MD + DELETED, 'src/auth.ts'],
+    // The next one and the conflict are guards: they pass before and after.
+    ['a file patched without a `diff` line', MD + PASTED, 'src/k.ts'],
+    [
+      'a file deleted in a plain diff',
+      PASTED + DELETED.slice(DELETED.indexOf('---')),
+      'src/auth.ts',
+    ],
+    ['a file in conflict', MD + CONFLICT, 'src/b.ts'],
+    [
+      'a file named after a hunk header in a message',
+      `${MD}text\n@@ -1,99 +1,99 @@\n\n${PASTED}`,
+      'src/k.ts',
+    ],
+    ['a file whose name ends at a CR', MD + PASTED.replaceAll('k.ts', 'k.ts\r.md'), 'src/k.ts'],
+    ['a file written with a double slash', MD + PASTED.replaceAll('src/', 'src//'), 'src/k.ts'],
+    [
+      'a plain diff after a line about a submodule',
+      `Submodule bump for release\n\n${PASTED}`,
+      'src/k.ts',
+    ],
+    ['a file of a plain diff with dates', PASTED.replaceAll('k.ts', `k.ts${DATE}`), 'src/k.ts'],
+    ['the old name of a rename', MD + RENAMED, 'src/code().ts'],
+    ['the new name of a rename', MD + RENAMED, 'src/z.ts'],
+  ])('keeps a finding on %s and still drops one outside the diff', async (_name, diff, file) => {
+    const response = JSON.stringify([
+      oneFinding('medium', file, 'Real'),
+      oneFinding('medium', 'src/elsewhere.ts', 'Outside'),
+    ])
+    const { result } = await review(diff, response, ['correctness'])
+    expect(result.findings.map((f) => [f.file, f.title])).toEqual([[file, 'Real']])
+    expect(result.hallucinationFilter?.dropped.map((d) => d.file)).toEqual(['src/elsewhere.ts'])
+  })
+
+  it('drops a finding on a file outside a diff that only deletes', async () => {
+    const response = JSON.stringify([oneFinding('medium', 'src/elsewhere.ts', 'Outside')])
+    const { result } = await review(DELETED, response, ['correctness'])
+    expect(result.findings).toEqual([])
+    expect(result.hallucinationFilter?.dropped).toHaveLength(1)
+  })
+
+  // Guards: the check is off if no `+++ b/` path is left that a tool may open, as in a diff without prefixes.
+  it('checks findings against the diff exactly when it can read its paths', async () => {
+    const noPrefix = HEAD.replaceAll('a/src/a.ts', 'src/a.ts').replaceAll('b/src/a.ts', 'src/a.ts')
+    const response = JSON.stringify([oneFinding('medium', 'src/a.ts', 'Real')])
+    const unknown = await review(noPrefix + '+code()\n' + RENAMED, response, ['correctness'])
+    expect(unknown.result.findings).toHaveLength(1)
+    const known = await review(noPrefix + '+code()\n' + MD, response, ['correctness'])
+    expect(known.result.findings).toHaveLength(0)
+  })
+
+  it('keeps a coverage gap on a deleted file and drops one outside the diff', async () => {
+    const gap = (file: string) => ({
+      file,
+      functionName: 'f',
+      lineStart: 1,
+      lineEnd: 2,
+      description: 'desc',
+    })
+    const response = JSON.stringify({ findings: [], gaps: [gap('src/auth.ts'), gap('src/no.ts')] })
+    const { result } = await review(MD + DELETED, response, ['coverage'])
+    expect(result.coverageGapFilter?.dropped.map((d) => d.file)).toEqual(['src/no.ts'])
+  })
+
+  it('selects migration-safety for a name with a space, also in a CRLF patch', async () => {
+    const migration = HEAD.replaceAll('src/a.ts', 'db/2024_add users.sql')
+      .replace('a/db/2024_add users.sql\n+++', 'a/db/2024_add users.sql\t\n+++')
+      .replace('users.sql\n@@', 'users.sql\t\n@@')
+    for (const diff of [migration, migration.replace(/\n/g, '\r\n')]) {
+      const { result } = await review(diff, '[]', ['migration-safety'])
+      expect(result.agentStatus).toEqual({ 'migration-safety': 'ok' })
+    }
+  })
+
+  it('gives a file patched without a `diff` line to gitleaks and to the manifest agents', async () => {
+    mkdirSync(join(REPO, 'src'), { recursive: true })
+    writeFileSync(join(REPO, 'src', 'k.ts'), 'code()\n')
+    mockRunTool.mockResolvedValue('[]')
+    await review(MD + PASTED, '[]', ['secrets'], REPO)
+    const sources = mockRunTool.mock.calls
+      .filter(([tool]) => tool === 'gitleaks')
+      .map(([, args]) => args[args.indexOf('--source') + 1])
+    expect(sources).toEqual(['src/k.ts'])
+    const manifest = PASTED.replaceAll('src/k.ts', 'package.json')
+    const { prompts } = await review(MD + manifest, '[]', ['dependencies', 'license'])
+    expect(prompts).toHaveLength(2)
+  })
+
+  it('lists exactly the excluded files as withheld next to a deleted file', async () => {
+    const { result } = await review(MD + DELETED, '[]', ['security'])
+    expect(result.filteredFiles).toEqual({ security: ['n.md'] })
+  })
+
+  it('passes the real path of a quoted name to gitleaks', async () => {
+    mkdirSync(join(REPO, 'src'), { recursive: true })
+    writeFileSync(join(REPO, 'src', 'é.ts'), 'code()\n')
+    mockRunTool.mockResolvedValue('[]')
+    await review(quotedName('+code()\n') + MD, '[]', ['secrets'], REPO)
+    const sources = mockRunTool.mock.calls
+      .filter(([tool]) => tool === 'gitleaks')
+      .map(([, args]) => args[args.indexOf('--source') + 1])
+    expect(sources).toEqual(['src/é.ts'])
+  })
+
+  it('records an excluded file that is deleted', async () => {
+    const deletedMd = DELETED.replaceAll('src/auth.ts', 'old.md')
+    const mixed = await review(HEAD + '+code()\n' + deletedMd)
+    expect(mixed.result.filteredFiles).toEqual({ security: ['old.md'], adversarial: ['old.md'] })
+    const only = await review(deletedMd)
+    expect(only.result.policy?.agentsSkipped).toEqual(['security', 'adversarial'])
+  })
+
+  it('records an excluded file that is renamed under both its names', async () => {
+    const renamedMd = RENAMED.replaceAll('src/code().ts', 'o.md').replaceAll('src/z.ts', 'p.md')
+    const { result } = await review(`${HEAD}+code()\n${renamedMd}`, '[]', ['security'])
+    expect(result.filteredFiles).toEqual({ security: ['o.md', 'p.md'] })
+  })
+
+  // The CLI turns the built-in exclusions off for --diff by comparing with this object.
+  it('gets the default policy itself from loadConfig unless the project sets one', () => {
+    expect(loadConfig(join(REPO, 'none')).agentPolicy).toBe(DEFAULT_CONFIG.agentPolicy)
+    mkdirSync(REPO, { recursive: true })
+    const same = JSON.stringify({ agentPolicy: DEFAULT_CONFIG.agentPolicy })
+    writeFileSync(join(REPO, 'ai-review.config.json'), same)
+    expect(loadConfig(REPO).agentPolicy).not.toBe(DEFAULT_CONFIG.agentPolicy)
+  })
+
+  // Guards: these pass before and after.
+  it('still skips both agents when only Markdown changes, and not when a name stays unreadable', async () => {
+    expect((await review(MD)).result.policy?.agentsSkipped).toEqual(['security', 'adversarial'])
+    // The tab is git's own mark after a name with a space.
+    const spaced = MD.replace(/((?:---|\+\+\+) .*)/g, '$1\t').replaceAll('n.md', 'a n.md')
+    const packet = `${MD}\ncommit ${'a1'.repeat(20)}\n${MD}`
+    const renamed = RENAMED.replace(/src\/(?:code\(\)|z)\.ts/g, (f) => f.replace('.ts', '.md'))
+    for (const diff of [spaced, spaced.replace(/\n/g, '\r\n'), packet, renamed]) {
+      expect((await review(diff)).result.policy?.agentsSkipped).toEqual(['security', 'adversarial'])
+    }
+    // Text that no git header introduces proves nothing, so these reach both agents.
+    for (const diff of [PLAIN_MD, DATED_MD, `message\n${MD}`]) {
+      expect((await review(diff)).result.policy).toBeUndefined()
+    }
+    const unreadable = MD.replaceAll('a/n.md', '"a/t\\tn.md"').replaceAll('b/n.md', '"b/t\\tn.md"')
+    expect((await review(unreadable)).result.policy).toBeUndefined()
   })
 })

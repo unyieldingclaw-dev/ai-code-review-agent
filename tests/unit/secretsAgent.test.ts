@@ -289,4 +289,15 @@ diff --git a/src/core/schema.ts b/src/core/schema.ts
       process.cwd()
     )
   })
+
+  it('gives gitleaks the files named in headers, and no name taken from content', async () => {
+    mockRunTool.mockResolvedValue('[]')
+    // Both files exist, so only the header rule can keep the second one out.
+    const diff =
+      'diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n x\n' +
+      '+++ b/package.json\n'
+    await new SecretsAgent(makeProvider('[]'), DEFAULT_CONFIG).run({ diff })
+    const sources = mockRunTool.mock.calls.map(([, args]) => args[args.indexOf('--source') + 1])
+    expect(sources).toEqual(['README.md'])
+  })
 })

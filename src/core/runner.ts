@@ -26,8 +26,8 @@ import { runEvidenceChecks } from './evidenceVerifier.js'
 import { loadAgentContext, loadAgentContextSemantic } from './contextLoader.js'
 import type { ContextResult } from './contextLoader.js'
 import { loadIgnorePatterns, filterDiff } from './ignoreFilter.js'
-import { omitBinaryPatches, describeBinaryOmission } from './diffSplit.js'
-import { evaluatePolicy, extractChangedFiles } from './policyFilter.js'
+import { omitBinaryPatches, describeBinaryOmission, normalizeHeaders } from './diffSplit.js'
+import { evaluatePolicy, extractChangedFiles, extractTouchedPaths } from './policyFilter.js'
 import { sanitizeDiff, sanitizeText } from './sanitizer.js'
 import { normalizeFilePath, stripDiffPrefix } from './filePath.js'
 import { BreakingChangeAgent } from './agents/breakingChange.js'
@@ -183,7 +183,8 @@ function buildAgents(config: ReviewConfig, provider: LLMProvider): BaseAgent[] {
     })
 }
 
-// Drops file sections matching .aiignore (under projectPath) or ignorePaths. One implementation
+// Writes the file names in one form, so that every later step sees the same ones, then drops file
+// sections matching .aiignore (under projectPath) or ignorePaths. One implementation
 // for preprocessDiff and runChunked: the chunked path must drop exactly what each chunk's own
 // preprocessDiff would, or its omission counts describe files that were never review input.
 // `ignorePaths` may be undefined only for test doubles that stand in for a SwarmRunner.
@@ -192,6 +193,7 @@ export function applyIgnoreFilter(
   projectPath: string | undefined,
   ignorePaths: readonly string[] | undefined
 ): string {
+  diff = normalizeHeaders(diff)
   const extra = [...(ignorePaths ?? [])]
   if (!projectPath && extra.length === 0) return diff
   const patterns = loadIgnorePatterns(projectPath ?? '', extra)
@@ -767,10 +769,9 @@ export class SwarmRunner {
         : this.config
 
     // Policy filtering — per-agent include/exclude path rules
-    const changedFiles = extractChangedFiles(input.diff)
     const { allowed: allowedAgents, policy: policyResult } = evaluatePolicy(
       activeConfig.agents,
-      changedFiles,
+      input.diff,
       this.config
     )
     const policyConfig =
@@ -778,38 +779,36 @@ export class SwarmRunner {
         ? { ...activeConfig, agents: allowedAgents }
         : activeConfig
 
+    // What a finding or coverage gap may name, deleted and renamed files included. Empty means "unknown"
+    // to those checks and turns them off. That happens if some text belongs to no known file and no
+    // `+++` path is left that a tool may open: in a diff without a/ and b/, but also if every such path
+    // leaves the project (see extractChangedFiles).
+    const touched = extractTouchedPaths(input.diff)
+    const changedFiles =
+      touched.complete || extractChangedFiles(input.diff).length > 0 ? touched.paths : []
+
     const agents = buildAgents(policyConfig, this.provider)
 
     // Per-agent diff-content filtering: agentPolicy.exclude already gates whole-agent skip (via
-    // evaluatePolicy above, when ALL changed files match); this additionally strips just the
-    // matching file sections from an agent's OWN diff when only SOME files match, reusing the
+    // evaluatePolicy above, when nothing else is left); this additionally strips just the
+    // matching files' text from an agent's OWN diff when only SOME files match, reusing the
     // same filterDiff() ignoreFilter.ts already uses for global --ignore filtering. Wraps
     // withContext rather than replacing it -- context injection still happens on top of the
     // filtered diff, unchanged.
     //
-    // Known, accepted gap: extractChangedFiles (used both by evaluatePolicy above and by
-    // beforeFiles/afterFiles below) only recognizes `+++ b/<path>` lines, deliberately excluding
-    // /dev/null deletion markers -- correct for its other callers (hallucination-filter membership
-    // checks shouldn't treat a deleted file as "in the diff"), but it means a delete-only diff
-    // yields changedFiles: [] here too. A diff that only deletes an excluded file therefore (a)
-    // isn't caught by evaluatePolicy's whole-agent skip (still runs the agent on an effectively
-    // empty post-filter diff -- a wasted call) and (b) reports an empty before/after set below, so
-    // filteredFiles silently doesn't record that anything was stripped, even though filterDiff()
-    // itself (which parses `diff --git` headers directly, unaffected by this blind spot) did strip
-    // it. Narrow in practice (delete-only diffs are uncommon) and not fixed here -- would require
-    // either a second, deletion-aware changed-files helper or changing extractChangedFiles's
-    // existing behavior, which other callers rely on for good reason.
+    // filteredFiles compares the touched paths before and after, so an excluded file that the diff
+    // deletes is recorded as withheld like any other.
     const filteredFiles: Partial<Record<AgentName, string[]>> = {}
     const withFilteredContext = async (agentName: AgentName): Promise<ReviewInput> => {
       const ctxInput = await withContext(agentName)
       const rule = this.config.agentPolicy?.[agentName]
       if (!rule?.exclude || rule.exclude.length === 0) return ctxInput
-      const beforeFiles = new Set(extractChangedFiles(ctxInput.diff))
+      const beforeFiles = new Set(extractTouchedPaths(ctxInput.diff).paths)
       const filtered = filterDiff(ctxInput.diff, {
         excludes: rule.exclude,
         includes: rule.include ?? [],
       })
-      const afterFiles = new Set(extractChangedFiles(filtered))
+      const afterFiles = new Set(extractTouchedPaths(filtered).paths)
       const dropped = [...beforeFiles].filter((f) => !afterFiles.has(f))
       if (dropped.length > 0) {
         // Set-dedup: withFilteredContext is called fresh on every retry attempt (this closure is
@@ -862,9 +861,9 @@ export class SwarmRunner {
       )
       allFindings.push(...coverageResult.findings)
       // WHY require non-empty changedFiles: matches filterNonexistentFiles's fail-open
-      // convention in orchestrator.ts -- an empty list means extractChangedFiles couldn't
-      // confidently parse any changed files from this diff, not that the diff touches none,
-      // so filtering against it would drop every gap instead of just the illegitimate ones.
+      // convention in orchestrator.ts -- an empty list means the changed files are unknown (see
+      // changedFiles above), not that the diff touches none, so filtering against it would drop
+      // every gap instead of just the illegitimate ones.
       coverageGaps =
         changedFiles.length > 0
           ? filterCoverageGaps(coverageResult.gaps, changedFiles, droppedCoverageGaps)

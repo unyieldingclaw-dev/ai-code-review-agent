@@ -1,5 +1,6 @@
 import { readFileSync, existsSync } from 'fs'
 import { join } from 'path'
+import { readOwnText, splitSections } from './diffSplit.js'
 
 export interface IgnorePatterns {
   excludes: string[] // patterns — file is removed from diff if it matches
@@ -28,9 +29,9 @@ export function loadIgnorePatterns(projectPath: string, extraPaths: string[] = [
 }
 
 /**
- * Filter a git diff string, removing sections for files that match any
+ * Filter a git diff string, removing the text of files that match any
  * exclude pattern, unless they also match a negation (include) pattern.
- * Returns the filtered diff.
+ * Returns the filtered diff. Text that is not proven to belong to such a file stays (see readOwnText).
  */
 export function filterDiff(diff: string, patterns: IgnorePatterns | string[]): string {
   // Backward compat: accept raw string[] (treated as excludes only)
@@ -40,35 +41,18 @@ export function filterDiff(diff: string, patterns: IgnorePatterns | string[]): s
 
   if (excludes.length === 0) return diff
 
-  // Split on diff --git boundaries, preserving the marker in each chunk
-  const sections = diff.split(/(?=^diff --git )/m)
-  return sections
-    .filter((section) => {
-      if (!section.startsWith('diff --git ')) return true
-      const filePath = extractFilePath(section)
-      if (!filePath) return true
+  return splitSections(diff)
+    .map((section) => {
+      const own = readOwnText(section)
+      if (!own) return section
       // Keep if explicitly included (negation wins)
-      if (includes.some((p) => matchPattern(filePath, p))) return true
-      // Remove if excluded
-      return !excludes.some((p) => matchPattern(filePath, p))
+      if (includes.some((p) => own.names.some((name) => matchPattern(name, p)))) return section
+      // Remove if excluded. A rename has two names and is removed only if both are excluded: moving a
+      // reviewed file to an excluded path takes it out of the code, and that must stay visible.
+      const isExcluded = own.names.every((name) => excludes.some((p) => matchPattern(name, p)))
+      return isExcluded ? own.rest : section
     })
     .join('')
-}
-
-function extractFilePath(section: string): string | null {
-  // Non-rename case: diff --git a/X b/X (same path, use backreference)
-  const samePathMatch = section.match(/^diff --git a\/(.*) b\/\1$/m)
-  if (samePathMatch) return samePathMatch[1]
-
-  // Rename or path-with-space fallback: use +++ b/ line
-  const plusMatch = section.match(/^\+\+\+ b\/(.+)$/m)
-  if (plusMatch && plusMatch[1] !== '/dev/null') return plusMatch[1]
-
-  // Deletion fallback: use --- a/ line
-  const minusMatch = section.match(/^--- a\/(.+)$/m)
-  if (minusMatch && minusMatch[1] !== '/dev/null') return minusMatch[1]
-
-  return null
 }
 
 export function matchPattern(filePath: string, pattern: string): boolean {
