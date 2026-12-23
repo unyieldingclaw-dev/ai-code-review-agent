@@ -390,7 +390,7 @@ Create `ai-review.config.json` in your project root to override defaults:
 **Config field notes:**
 
 - `complexityThreshold`: Cyclomatic complexity number (CCN) threshold passed to `lizard` (`-C`) when it's installed — functions exceeding it are flagged. If omitted, `lizard`'s own default (`15`) applies. Has no effect when `lizard` isn't installed (the LLM-only fallback path uses its own prompt-described thresholds instead).
-- `agentPolicy`: Per-agent include/exclude path rules. An agent runs only when at least one changed file matches its `include` patterns; it is skipped when its `exclude` patterns leave nothing of the diff to review. Text that ACR cannot assign to a file for certain, such as a message between patches or a diff without git's headers, stays in the review and prevents a skip. Uses gitignore-style globs. Omitting a rule means the agent always runs.
+- `agentPolicy`: Per-agent include/exclude path rules. An agent runs only when at least one changed file matches its `include` patterns; it is skipped when its `exclude` patterns leave nothing of the diff to review. Text that ACR cannot assign to a file for certain, such as a message between patches or a diff without git's headers, is not removed by the rule and prevents a skip (for a diff from `--diff`, see the limits below). Uses gitignore-style globs. Omitting a rule means the agent always runs.
 - `verifierModel`: Ollama model used by `--verify-evidence` to cross-check findings (a deliberately separate model/instance from the main review — see `--verify-evidence`'s `--help` text). No CLI flag; config-file only. Defaults to `qwen3:latest`.
 
 **`agentPolicy` example** — skip `license` on non-lockfile changes, restrict `migration-safety` to migration paths:
@@ -436,6 +436,18 @@ file of it on its own (`--max-lines` and the omission of binary data still apply
 review documentation in it: the run takes longer, and false findings on documentation can change the exit code.
 Exclusions that you or the project set still apply, but only to text that ACR can assign to a file for certain. ACR says
 on stderr if exclusions of the project folder are applied to the file, and if part of it could not be assigned.
+
+**Limits of exclusions on a `--diff` file.** They are a convenience, not a protection. If completeness matters, review
+the file without any.
+
+- `--ignore` and `.aiignore` apply first, then a project's `agentPolicy`. If both are set with different rules and the
+  line counts in the patch are wrong, the second step can remove text that the first one kept.
+- ACR expects a plain diff. It does not decode an encoded mail, so a change inside one can be removed together with an
+  excluded file.
+- Tools do not all read an unusual patch in the same way. ACR aims to read it as git does; this is not tested for every
+  form.
+- `.aiignore` and `ai-review.config.json` come from the project folder. If that folder holds the change under review, the
+  change can bring its own exclusions. This also applies to diffs that ACR reads from git.
 
 **Optional dependencies (enhance specific agents):** install them outside the projects you review. ACR
 runs git, npm and these tools only from `PATH`, and ignores copies inside the project's repository. (On
@@ -503,6 +515,9 @@ Confidence is shown in the markdown report next to each finding.
 **A tool runs only if its agent is selected.** The `ui` profile has neither of these two agents, `fast` and
 `change-review` have no `dependencies` agent, and `--agents` can leave out both. If the agent runs but
 its tool is missing or gives no usable result, a model looks instead and `toolAvailability` says so.
+
+**`migration-safety` does not run for every migration.** For example, one that is only deleted or renamed may not
+select it, and the report does not say so.
 
 **gitleaks and npm audit read the files in the project folder, not the diff.** Their results describe the
 reviewed change only if that folder contains it. With `--diff` and a different checkout, the report can

@@ -5,14 +5,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [2.0.2] — 2026-12-22
+## [2.0.2] — 2026-12-22 (security: part of a change could be left out of a review)
+
+**Upgrade if you rely on ACR to review changes.** Versions 0.3.0 to 2.0.1 are affected. From 1.10.0 on,
+default settings are enough for it. Before that, it needed exclusions or `agentPolicy` rules set by you or by the
+reviewed project, except in 1.9.0 for narrower cases in the secrets check and in the handling of findings. The problem
+was reproduced on 2.0.1. For older versions this comes from reading their source; they were not run.
 
 Options, exit codes, the JSON fields and the values of the default settings are those of 2.0.1; the consumer notes say
 what can differ in a run.
 
+### Security
+
+- **ACR could leave part of a change out of a review while the report still looked complete.** Some ordinary changes were
+  enough. So a clean result from an affected version does not show that all of a change was reviewed. Diff sections and
+  file names are now read more strictly, and an exclusion is meant to remove only text of the files it names. "Known
+  limits" says where that does not hold. The security advisory will have the details.
+
 ### Changed
 
-- **Diff sections and file names are read more strictly.**
 - **The built-in `agentPolicy` excludes no longer apply to `--diff <file>`.** They apply to diffs that ACR reads from
   git itself. `security` and `adversarial` now also review the documentation in a supplied diff.
 
@@ -27,12 +38,22 @@ what can differ in a run.
   become `1`, and the reverse. `filteredFiles` can list more files than before.
 - A renamed or copied file is excluded by `.aiignore`, `--ignore` or `agentPolicy` only if both its names match, and it is kept
   if a negated pattern matches either name.
-- An `exclude` rule skips an agent only if nothing is left to review without the excluded files. Text that ACR cannot
-  assign to a file for certain stays in the review, for example a message between patches or a diff without git's
-  headers. The `commit <hash>` lines of a `/change-review` packet do not count as something to review.
+- An `exclude` rule skips an agent only if nothing is left to review without the excluded files. It does not remove text
+  that ACR cannot assign to a file for certain, for example a message between patches or a diff without git's headers;
+  "Known limits" names the exceptions. The `commit <hash>` lines of a `/change-review` packet do not count as something
+  to review.
 - An `include` rule skips an agent only if ACR can assign all of the diff to files.
 - `toolAvailability` keeps its meaning: `used` says that a tool ran on the files it was given, not that it covered
   every changed file.
+
+**Known limits, not corrected in this release** (there may be others; ACR does not claim complete coverage):
+
+- Exclusions on a `--diff` file can still remove other text in two cases: if two sets of exclusions with different rules
+  meet a patch whose line counts are wrong, and if the file is an encoded mail. The README has the details.
+- A single line of a `--diff` file that is hundreds of kilobytes long and looks like a section header can slow ACR down
+  for seconds or longer.
+- `migration-safety` does not run for every migration. For example, one that is only deleted or renamed may not select
+  it, and the report does not say so.
 
 ### Removed
 

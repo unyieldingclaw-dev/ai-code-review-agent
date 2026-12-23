@@ -33,7 +33,8 @@ switches the built-in excludes off: ACR did not read that diff from git and excl
 `extractTouchedPaths` lists what a finding may name; `extractChangedFiles` lists only files a tool can open.
 **Limits:** gitleaks `used` still does not prove that every changed file was scanned. `filteredFiles` can miss a file
 that one patch of a packet excludes and another keeps. Comments in `orchestrator.ts` still name `extractChangedFiles` as
-the source of its file list.
+the source of its file list. Exclusions on a `--diff` file have accepted exceptions: README, "Limits of exclusions on a
+`--diff` file". They were accepted by the owner as limits; they are not proof that the rule holds.
 **Next, each separately authorized:** push, merge, tag, publish, operational install.
 
 ## ✅ Partial `--chunk` reviews say so (2026-12-22)
